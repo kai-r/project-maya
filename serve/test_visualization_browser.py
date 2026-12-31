@@ -1,0 +1,156 @@
+"""Optional local, GPU-free browser tests for the Maya Visualization Studio.
+
+Run: python -m unittest serve.test_visualization_browser
+Set MAYA_TEST_CHROMIUM to an existing Chromium executable if desired.
+"""
+import functools
+from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+import json
+import os
+from pathlib import Path
+import threading
+import unittest
+
+try:
+    from playwright.sync_api import sync_playwright
+except ImportError:
+    sync_playwright = None
+
+WEB = Path(__file__).resolve().parent / "web"
+HARNESS = """<!doctype html><html data-theme="dark"><meta charset="utf-8">
+<link rel="stylesheet" href="web/tokens.css"><link rel="stylesheet" href="web/components.css">
+<style>body{margin:0}#host{height:90vh}.viz-host{height:100%}</style>
+<div id="answer"></div><div id="host"></div><script type="module">
+import {markdown, patchHtml, onCodeClick} from "./web/md.js";
+import {createVisualizationFrame} from "./web/viz.js";
+import {S} from "./web/state.js";
+const answer=document.querySelector("#answer"), host=document.querySelector("#host");
+window.paint=text=>patchHtml(answer,markdown(text));
+answer.addEventListener("click",e=>{onCodeClick(e);if(S.dialog?.node)host.replaceChildren(S.dialog.node);});
+window.studio=source=>host.replaceChildren(createVisualizationFrame(source).node);
+</script></html>"""
+
+class Handler(SimpleHTTPRequestHandler):
+    def do_GET(self):
+        if self.path == "/":
+            body = HARNESS.encode()
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+        else:
+            super().do_GET()
+
+    def log_message(self, *args):
+        pass
+
+
+@unittest.skipUnless(sync_playwright, "optional browser test requires Playwright")
+class VisualizationBrowser(unittest.TestCase):
+    def test_studio(self):
+        server = ThreadingHTTPServer(("127.0.0.1", 0), functools.partial(Handler, directory=str(WEB.parent)))
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        url = f"http://127.0.0.1:{server.server_port}/"
+        with sync_playwright() as pw:
+            exe = os.environ.get("MAYA_TEST_CHROMIUM")
+            browser = pw.chromium.launch(args=["--use-angle=swiftshader", "--enable-unsafe-swiftshader"], **({"executable_path": exe} if exe else {}))
+            try:
+                page = browser.new_page(viewport={"width": 1512, "height": 970}, accept_downloads=True, reduced_motion="reduce")
+                errors, external = [], []
+                page.on("pageerror", lambda e: errors.append(str(e)))
+
+                def confined(route):
+                    if route.request.url.startswith(url):
+                        route.continue_()
+                    else:
+                        external.append(route.request.url)
+                        route.abort()
+                page.route("**/*", confined)
+                page.goto(url)
+                page.wait_for_function("typeof window.paint === 'function'")
+                spec = {"version": 1, "type": "graph", "title": "Imported graph", "nodes": [{"id": "a", "label": "<script>window.bad=true</script>", "position": [0, 0]}, {"id": "b", "label": "Target", "position": [3, 0]}], "links": [{"from": "a", "to": "b"}]}
+                source = json.dumps(spec)
+                page.evaluate("s => window.paint('```maya-viz\\n'+s)", source)
+                self.assertEqual(page.locator("[data-viz-open]").count(), 0)
+                page.evaluate("s => window.paint('```maya-viz\\n'+s+'\\n```')", source)
+                self.assertEqual(page.locator("[data-viz-open]").count(), 1)
+                self.assertEqual(page.locator("[data-mermaid-action]").count(), 0)
+                self.assertEqual(page.locator("iframe").count(), 0)
+                page.locator("[data-viz-open]").click()
+                frame = page.frame_locator(".viz-host__frame")
+                frame.locator("#sceneTitle").get_by_text("Imported graph").wait_for()
+                self.assertEqual(page.locator(".viz-host__frame").get_attribute("sandbox"), "allow-scripts allow-downloads")
+                self.assertEqual(frame.locator("#outline script").count(), 0)
+                frame.locator(".outline-item").first.click()
+                self.assertIn("<script>", frame.locator("#inspector h3").inner_text())
+                # Every renderer loads, with real 4D rotation and nearest-neighbor inspection.
+                for name, title in [
+                    ("Flow graph", "Knowledge retrieval pipeline"),
+                    ("Spatial scene", "Distributed compute fabric"),
+                    ("Vector space", "Semantic vector space"),
+                    ("Timeline", "Deployment and verification"),
+                    ("Infrastructure", "Local AI infrastructure"),
+                    ("LLM inference", "Inside a transformer"),
+                    ("Presentation", "Knowledge retrieval pipeline"),
+                ]:
+                    with self.subTest(name=name):
+                        frame.locator("#library button").filter(has_text=name).click()
+                        frame.locator("#sceneTitle").get_by_text(title).wait_for()
+                        self.assertGreater(frame.locator("#canvas").evaluate("c=>c.width"), 100)
+                frame.locator("#nextSlide").click()
+                self.assertEqual(frame.locator("#sceneTitle").inner_text(), "Local AI infrastructure")
+                frame.locator("#presentBtn").click()
+                self.assertTrue(frame.locator("#studio").evaluate("e=>e.classList.contains('presenting')"))
+                frame.locator("#presentBtn").click()
+                frame.locator("#library button").filter(has_text="Vector space").click()
+                self.assertTrue(frame.locator("#fourControls").is_visible())
+                frame.locator("#angle").evaluate("(e)=>{e.value=90;e.dispatchEvent(new Event('input',{bubbles:true}));}")
+                self.assertEqual(frame.locator("#angleValue").inner_text(), "90°")
+                frame.locator("#outline button").first.click()
+                frame.locator("#inspector button").filter(has_text="Inspect p").click()
+                self.assertIn("Nearest neighbors · 4D", frame.locator("#inspector").inner_text())
+                self.assertEqual(frame.locator("#inspector .neighbor").count(), 5)
+                with page.expect_download() as dl:
+                    frame.locator("#exportJson").click()
+                self.assertTrue(dl.value.suggested_filename.endswith(".json"))
+                with page.expect_download() as dl:
+                    frame.locator("#exportPng").click()
+                self.assertTrue(dl.value.suggested_filename.endswith(".png"))
+                frame.locator("#sourceBtn").click()
+                frame.locator("#sourceText").fill('{"version":1,"type":"unknown","title":"bad"}')
+                frame.locator("#applySource").click()
+                self.assertIn("Unknown scene type", frame.locator("#sourceError").inner_text())
+                frame.locator("#sourceText").fill(source)
+                frame.locator("#applySource").click()
+                self.assertEqual(frame.locator("#sceneTitle").inner_text(), "Imported graph")
+                frame.locator("#library button").filter(has_text="LLM inference").click()
+                frame.locator("#outline button").filter(has_text="Next token").click()
+                self.assertIn("Calculated from illustrative weights", frame.locator("#inspector").inner_text())
+                self.assertIn("LM-head calculation", frame.locator("#inspector").inner_text())
+                if os.environ.get("MAYA_VIZ_SCREENSHOT"):
+                    frame.locator("#library button").filter(has_text="Infrastructure").click()
+                    page.wait_for_timeout(250)
+                    page.screenshot(path=os.environ["MAYA_VIZ_SCREENSHOT"])
+                # Exact 4-D projection, distance, and stable softmax checks.
+                self.assertTrue(frame.locator("#studio").evaluate("""e => {
+                    const renderer=new MayaVizRenderer(document.createElement('div'),document.createElement('canvas'),document.createElement('canvas'));
+                    renderer.glFailed=true;const vector=MayaVizSchema.normalize(MayaVizExamples.vector);
+                    renderer.set(vector);renderer.updateVector(90,'xw');
+                    const p=vector.points[0];renderer.setSelection(p);
+                    const want=vector.points.slice(1).map(q=>Math.hypot(...q.position.map((v,i)=>v-p.position[i]))).sort((a,b)=>a-b)[0];
+                    const calc=MayaVizSchema.calculate(MayaVizSchema.normalize(MayaVizExamples.inference).nodes.at(-1).calculation);
+                    const sum=calc.reduce((a,b)=>a+b.probability,0);
+                    return Math.abs(renderer.positions[0]+p.position[3])<1e-5 &&
+                           Math.abs(renderer.neighbors[0].distance-want)<1e-8 && Math.abs(sum-1)<1e-12 &&
+                           Math.abs(calc[0].logit-2.55)<1e-10;
+                }"""))
+                # Sandbox cannot read the parent or perform network fetches.
+                self.assertTrue(frame.locator("#studio").evaluate("e => {try { parent.document.body; return false; } catch (_) { return true; }}"))
+                self.assertTrue(frame.locator("#studio").evaluate("async e => {try { await fetch('/web/viz-schema.js'); return false; } catch (_) { return true; }}"))
+                self.assertEqual(external, [])
+                self.assertEqual(errors, [])
+            finally:
+                browser.close()

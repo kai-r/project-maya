@@ -58,6 +58,12 @@ particular:
 - Shared headers and other engine code outside the paths listed above remain MIT.
 - `ref/` — the vendored llama.cpp reference (MIT, llama.cpp PR 33626 at `c1ba741d`): its own notices.
 
+- `serve/web/three-vendor.min.js` — Three.js r160 browser build (MIT; see [LICENSE.three.txt](serve/web/LICENSE.three.txt)).
+  Source: [mrdoob/three.js](https://github.com/mrdoob/three.js), reused from the local Talos visualization prototype,
+  SHA-256 `173af852cdacc279928e7290bbe9cd43e99c3932265a5176aa6e89a374578a11`.
+  This is a pinned legacy browser build for offline classic-script loading in the isolated renderer.
+  It is loaded only when Visualization Studio is opened.
+
 ### third_party/
 
 Each directory under `third_party/` is under the notice it carries, and those notices apply to its files only:

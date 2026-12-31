@@ -2,6 +2,7 @@
 // syntax highlighter (no library), and the code blocks' buttons.  Streaming answers are patched in place (patchHtml).
 import {SPRITE, esc, download} from "./lib.js";
 import {copyText, openDialog} from "./state.js";
+import {openVisualization} from "./viz.js";
 
 const ico = (name) => `<svg class="st-icon st-icon--sm" aria-hidden="true"><use href="${SPRITE}#i-${name}"/></svg>`;
 
@@ -86,7 +87,7 @@ export const CODE_EXT = {python: "py", py: "py", javascript: "js", js: "js", jsx
   html: "html", htm: "html", css: "css", scss: "scss", json: "json", bash: "sh", sh: "sh", shell: "sh", zsh: "sh",
   c: "c", h: "h", cpp: "cpp", "c++": "cpp", hpp: "hpp", cuda: "cu", cu: "cu", rust: "rs", rs: "rs", go: "go", java: "java",
   kotlin: "kt", swift: "swift", sql: "sql", yaml: "yaml", yml: "yml", toml: "toml", xml: "xml", svg: "svg", markdown: "md",
-  md: "md", ps1: "ps1", powershell: "ps1", php: "php", ruby: "rb", rb: "rb", lua: "lua", dockerfile: "Dockerfile"};
+  md: "md", "maya-viz": "json", ps1: "ps1", powershell: "ps1", php: "php", ruby: "rb", rb: "rb", lua: "lua", dockerfile: "Dockerfile"};
 export const isHtmlCode = (lang, code) => ["html", "htm", "xhtml"].includes((lang || "").toLowerCase()) ||
                                           (!lang && /^\s*(<!doctype html|<html[\s>])/i.test(code));
 // a code block: its language, Preview (a complete HTML page), Wrap, Download and Copy
@@ -94,7 +95,9 @@ export function codeBlock(lang, code, complete = true) {
   const l = (lang || "").trim().split(/\s+/)[0] || "";
   const btn = (attr, name, title) =>
     `<button type="button" class="code__btn" ${attr} aria-label="${title}" title="${title}">${ico(name)}</button>`;
-  const actions = (complete && isHtmlCode(l, code) ? btn("data-code-preview", "eye", "Preview this page") : "") +
+  const viz = complete && l.toLowerCase() === "maya-viz";
+  const vizAction = viz ? `<button type="button" class="code__btn code__btn--label" data-viz-open aria-label="Open Visualization Studio" title="Open Visualization Studio">${ico("box")}<span>Visualize</span></button>` : "";
+  const actions = vizAction + (complete && isHtmlCode(l, code) ? btn("data-code-preview", "eye", "Preview this page") : "") +
     btn("data-code-wrap", "wrap", "Wrap long lines") + btn("data-code-download", "download", "Download as a file") +
     `<button type="button" class="code__btn code__btn--label" data-code-copy aria-label="Copy the code">${ico("copy")}<span>Copy</span></button>`;
   return `<div class="code" data-lang="${esc(l)}"><div class="code__head"><span class="code__lang">${esc(l || "code")}</span>` +
@@ -220,10 +223,12 @@ function patchCode(a, b) {
 
 // ------------------------------------------------------------------ the code blocks' buttons (answers and Settings' examples)
 export function onCodeClick(e) {
-  const b = e.target.closest("[data-code-copy], [data-code-wrap], [data-code-download], [data-code-preview]");
+  const b = e.target.closest("[data-code-copy], [data-code-wrap], [data-code-download], [data-code-preview], [data-viz-open]");
   if (!b) return;
   const block = b.closest(".code"), code = block.querySelector("pre").textContent, lang = block.dataset.lang || "";
-  if (b.hasAttribute("data-code-copy")) {
+  if (b.hasAttribute("data-viz-open")) {
+    openVisualization(code);
+  } else if (b.hasAttribute("data-code-copy")) {
     copyText(code, true);
     const use = b.querySelector("use"), label = b.querySelector("span");
     use.setAttribute("href", `${SPRITE}#i-check`);

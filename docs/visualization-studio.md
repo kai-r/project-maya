@@ -1,0 +1,140 @@
+# Maya Visualization Studio
+
+A separate, local visualization and presentation engine. It does not replace the existing Markdown/HTML preview or Mermaid.
+Open **Visualizations** in Maya's sidebar, select an example, or ask a model for a `maya-viz` fenced JSON scene. A
+**Visualize** button appears only after the closing fence. The renderer is loaded on demand. No npm install, CDN,
+remote fonts, API key or engine restart is needed at runtime.
+
+## Workspace
+
+- Scene library: flow graph, spatial 3D scene, 3D/4D vector space, timeline, layered infrastructure, inference and a presentation.
+- Viewport: click an object (or its outline entry), drag to rotate a spatial camera or pan a 2D graph, zoom, reset, and
+  optionally auto-orbit. Play/pause, speed, and scrub controls affect the illustrative flows and timeline playhead.
+- For 4D data, rotate X–W, Y–W or Z–W by angle or Spin W. The displayed coordinates are an orthogonal projection into
+  XYZ; a selected point's five nearest neighbors use **all** input coordinates and Euclidean distance, not the projection.
+- Inspector: object details, links, layers, time ranges, vector coordinates and candidate probabilities. Inference nodes
+  can also contain a small numerical calculation; the renderer computes each dot product and stable softmax locally.
+- Source: edit and validate declarative JSON. Import a .json file; export a scene/presentation as normalized JSON or
+  the visible scene as a PNG. PNG captures the viewport (including labels), not the surrounding controls.
+- Present: hide the side panels, optionally enter browser full screen, and navigate the presentation's scenes.
+  Left/right arrow keys navigate scenes and Space toggles playback when focus is not in a control.
+- If WebGL is unavailable, spatial scenes use a simpler projected Canvas drawing.
+
+## Scene schema, version 1
+
+The outer object always contains:
+
+| Field | Type | Meaning |
+| --- | --- | --- |
+| `version` | number, **1** | Schema version |
+| `type` | string | `graph`, `scene`, `vector`, `timeline`, `infrastructure`, `inference`, or `presentation` |
+| `title` | string | Scene or presentation title |
+| `description` | optional string | Context or explanation |
+| `origin` | optional string | `example`, `provided` (default), `recorded` |
+
+`origin` is a provenance label, not independent verification. All built-in examples are synthetic or illustrative, not
+connected to live systems. There is no LLM engine instrumentation, Qdrant integration, or network collection in this PR.
+For animation, a link describes illustrative traffic; it does not prove traffic was observed.
+
+### Graph, scene, infrastructure, inference
+
+Use `nodes` (1–96) and optional `links` (0–240). Each node has unique `id` and `label`, optional `kind`,
+`description`, `color` (#RRGGBB), `value` (text), and `position` ([x,y] for graph, [x,y,z] otherwise).
+Omit positions to use the default layout. Links have `from` and `to` referencing existing node IDs,
+optional `label`, `color` and `weight` (0.1–5). Add `layers` with unique `id`, `label`, optional `color` for infrastructure;
+each node's `layer` refers to one of those IDs. Layer order is top to bottom, and layer assignment determines node Y.
+
+```maya-viz
+{
+  "version": 1,
+  "type": "infrastructure",
+  "title": "Local inference stack",
+  "origin": "example",
+  "description": "Illustrative data path",
+  "layers": [
+    {"id":"access","label":"Access","color":"#37d7c5"},
+    {"id":"compute","label":"Compute","color":"#76a5ff"},
+    {"id":"storage","label":"Storage","color":"#f5b96e"}
+  ],
+  "nodes": [
+    {"id":"client","label":"Browser","kind":"Client","layer":"access","position":[0,0,0]},
+    {"id":"engine","label":"Inference engine","kind":"Compute","layer":"compute","position":[0,0,0]},
+    {"id":"store","label":"Model storage","kind":"Storage","layer":"storage","position":[0,0,0]}
+  ],
+  "links": [
+    {"from":"client","to":"engine","label":"prompt"},
+    {"from":"store","to":"engine","label":"weights"}
+  ]
+}
+```
+
+An inference node may contain `candidates` (1–20 objects with `label` and `probability` in [0,1]); supplied top-k scores
+are not renormalized, since omitted tokens may have probability mass. Alternatively set `calculation`:
+`input` (1–32 values), `weights` (1–20 rows with `label`, same-length `values`, optional `bias`) and optional
+`temperature` (0.01–10, default 1). The inspector calculates dot products, logits and softmax over these supplied rows.
+That distribution is over the listed rows only; it is not a complete real-model vocabulary unless the input includes it.
+
+### Vector space
+
+```maya-viz
+{
+  "version": 1,
+  "type": "vector",
+  "title": "Two semantic clusters",
+  "origin": "example",
+  "dimensions": 4,
+  "clusters": [
+    {"id":"c1","label":"Operations","color":"#37d7c5"},
+    {"id":"c2","label":"Research","color":"#ba92ff"}
+  ],
+  "points": [
+    {"id":"a","cluster":"c1","position":[0,1,2,1]},
+    {"id":"b","cluster":"c1","position":[0,1,2,1.3]},
+    {"id":"c","cluster":"c2","position":[3,2,0,-1]},
+    {"id":"d","cluster":"c2","position":[2.8,2,0,-1.4]}
+  ]
+}
+```
+
+Use dimensions 3 or 4, 1–12 clusters, 1–6,000 explicitly supplied points. Coordinates must have that exact dimension.
+The built-in 1,080-point example is seeded and repeatable. Higher dimensional embeddings must be reduced to 3 or 4
+dimensions before importing; the engine does not silently reduce original high-dimensional vectors.
+
+### Timeline
+
+Set `unit` (default s) and `events` (1–120), each with `id`, `label`, `time` (nonnegative), optional `duration`,
+`lane` (up to 16 distinct lanes), `color`, `description`. Coordinates are relative numeric time values, not absolute dates.
+A duration of zero is a milestone. A timeline's scrubber spans from zero through the latest event end.
+
+### Presentation
+
+Set `type: "presentation"` and `scenes` containing 1–12 complete non-presentation scene objects. Each scene can use a
+different renderer. Export JSON to retain the deck; PNG exports the current view.
+
+## Integration and safety
+
+`viz.js` is a small host-side adapter. Only its fixed scripts/styles load into an opaque sandbox iframe. The renderer
+uses an explicit resource allowlist, `connect-src 'none'`, no same-origin or top navigation permission, and
+`allow-downloads` for user-initiated exports. The parent sends source as text through a source-checked handshake;
+schema validation constructs a bounded object and UI text is inserted as text, not executable markup. The source limit
+is 600,000 characters. This differs from the pre-existing arbitrary HTML preview: model-produced scene JSON never
+executes code, loads a URL, or obtains credentials. Heavy assets are loaded only when the Studio is opened and
+WebGL resources for a scene are disposed when switching scenes.
+
+The renderer does not change the API server, model engine, weights, existing prompts, HTML preview or Mermaid renderer.
+For live Qdrant/probability traces, add a separate authenticated server-side adapter that emits bounded scene snapshots,
+and keep the renderer isolated. No live data is fabricated by the examples.
+
+## Tests
+
+```bash
+python -m pip install playwright
+python -m playwright install chromium
+python -m unittest serve.test_visualization_browser -v
+```
+
+Set `MAYA_TEST_CHROMIUM` to an existing Chromium executable if preferred. The browser test uses software WebGL,
+checks streaming fences, isolation, all scene types, selection, numerical projection/distance/softmax, source validation
+and downloads. The visualizations can be viewed on desktop or mobile; on small screens select an object and use Inspect.
+
+See [LICENSES.md](../LICENSES.md) for the pinned Three.js distribution.
