@@ -230,7 +230,13 @@
   new ResizeObserver(()=>{r.resize();frameDirty=true;}).observe(view);
   r.resize();loadKey("graph");updatePlay();requestAnimationFrame(tick);
   window.addEventListener("message",e=>{
-    if(e.source!==parent||e.data?.type!=="maya-viz-open"||initialReceived)return;initialReceived=true;
+    if(e.source!==parent)return;
+    const applyTheme=()=>{
+      document.documentElement.dataset.theme=e.data.theme==="light"?"light":"dark";
+      document.documentElement.dataset.scheme=e.data.scheme==="violet"?"violet":"default";
+    };
+    if(e.data?.type==="maya-viz-theme"){if(initialReceived)applyTheme();return;}
+    if(e.data?.type!=="maya-viz-open"||initialReceived)return;initialReceived=true;applyTheme();
     inline=e.data.inline===true; if(inline){setEmbedded(true);$("fullscreenBtn").hidden=false;write("viewHint","Drag to rotate · Ctrl + scroll to zoom");}
     if(typeof e.data.source==="string"){
       customSource=e.data.source;renderLibrary();

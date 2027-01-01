@@ -7,7 +7,7 @@ A closed `maya-viz` JSON fence automatically renders inline; incomplete fences r
 **Source** toggles the original JSON, **Studio** opens the full editor, and the inline view has PNG export, inspection and full screen.
 The renderer is mounted only near the visible conversation, and unloaded when scrolled away; reopening a distant scene starts its camera and playback at defaults.
 Scroll normally through chat; use Ctrl + scroll or the zoom buttons to zoom an inline scene.
-No npm install, CDN, remote fonts, API key or engine restart is needed at runtime. External API clients are unchanged.
+No npm install, CDN, remote fonts, API key or engine restart is needed at runtime. External API clients are unchanged. Studio controls follow the host Maya light/dark theme and color scheme; the visualization viewport and data colors retain their independent palette.
 
 ## Workspace
 
