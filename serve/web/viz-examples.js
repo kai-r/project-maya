@@ -69,5 +69,31 @@
     ],links:[link("tokens","embed","IDs",C[0]),link("embed","attn","vectors",C[1]),link("attn","cache","K/V",C[3]),link("cache","attn","history",C[3]),link("attn","ffn","residual",C[2]),link("ffn","head","hidden state",C[1]),link("head","choice","logits",C[5])]
   });
   const presentation=scene("presentation","Local AI — architecture walkthrough","A multi-scene presentation with independent interactive views.",{scenes:[graph,infra,vector,inference,timeline]});
-  window.MayaVizExamples=Object.freeze({graph,scene:cube,vector,timeline,infrastructure:infra,inference,presentation});
+  const chart=(chart,title,description,rest)=>scene("chart",title,description,{chart,...rest});
+  const series=(label,values,color=C[0])=>({label,values,color});
+  const bar=chart("bar","Average temperature by city","Illustrative temperatures for 1–2 January. Bars use a shared zero baseline.",{
+    unit:"°C",labels:["Oslo","Bergen","Trondheim","Tromsø"],series:[series("1 January",[-2.4,3.6,-3.6,-5.8],C[1]),series("2 January",[-1.4,4.1,-2.8,-4.6],C[3])]
+  });
+  const lineChart=chart("line","Decode throughput by context","Synthetic benchmark values, not measured hardware performance.",{
+    xLabel:"Context size",yLabel:"Decode throughput",unit:"tok/s",labels:["8K","16K","24K","32K","48K","64K"],series:[series("Talos1",[23,22,20,19,17,15],C[1]),series("Talos2",[48,45,43,40,35,29],C[0])]
+  });
+  const scatter=chart("scatter","Context size and throughput","Synthetic request observations showing a possible relationship.",{
+    xLabel:"Context (K tokens)",yLabel:"Throughput",unit:"tok/s",series:[series("Example requests",[[5,24],[8,23],[12,25],[16,21],[20,22],[24,20],[28,18],[32,19],[36,17],[48,16],[56,15],[64,14]],C[2])]
+  });
+  const histogram=chart("histogram","Request latency distribution","Raw illustrative observations; bin counts are computed locally.",{
+    xLabel:"Latency (ms)",unit:"ms",bins:6,series:[series("Requests",[42,48,50,51,52,53,56,57,58,59,61,63,64,67,70,75,78,89,97,121],C[1])]
+  });
+  const heatmap=chart("heatmap","Log volume by server and hour","Illustrative event counts, not live log data.",{
+    labels:["00:00","04:00","08:00","12:00","16:00","20:00"],unit:"events",series:[series("web-01",[14,9,88,132,106,38]),series("web-02",[18,12,72,115,93,44]),series("db-01",[7,5,46,65,83,33]),series("auth-01",[44,31,96,76,64,56])]
+  });
+  const pie=chart("pie","Log events by category","Illustrative counts; shares are calculated from supplied data.",{
+    labels:["Web","System","Application","Authentication","Network"],unit:"events",series:[series("Events",[420,180,160,95,145])]
+  });
+  const donut=chart("donut","Local storage usage","Illustrative capacity allocation, not measured disk use.",{
+    labels:["Models","Documents","Logs","Backups"],unit:"GB",series:[series("Storage",[640,120,80,160])]
+  });
+  const box=chart("box","Latency variation by server","Synthetic samples; quartiles and 1.5×IQR whiskers are calculated locally.",{
+    yLabel:"Latency",unit:"ms",series:[series("Server A",[42,43,44,46,47,48,50,51,54,90],C[0]),series("Server B",[51,52,54,56,57,59,60,62,68,72],C[1]),series("Server C",[31,34,36,38,41,42,43,45,49,50],C[3])]
+  });
+  window.MayaVizExamples=Object.freeze({graph,scene:cube,vector,timeline,infrastructure:infra,inference,presentation,bar,line:lineChart,scatter,histogram,heatmap,pie,donut,box});
 })();

@@ -2,8 +2,9 @@
 (() => {
   "use strict";
   const palette = ["#37d7c5", "#76a5ff", "#ba92ff", "#f5b96e", "#ef789d", "#8bdf9a"];
-  const types = ["graph", "scene", "vector", "timeline", "infrastructure", "inference", "presentation"];
-  const limits = {source: 600000, nodes: 96, links: 240, points: 6000, clusters: 12, events: 120, scenes: 12};
+  const types = ["graph", "scene", "vector", "timeline", "infrastructure", "inference", "presentation", "chart"];
+  const chartTypes = ["bar","line","scatter","histogram","heatmap","pie","donut","box"];
+  const limits = {chartSeries:8, chartValues:1200, chartLabels:60, source: 600000, nodes: 96, links: 240, points: 6000, clusters: 12, events: 120, scenes: 12};
   const fail = msg => { throw new Error(msg); };
   const obj = (v, at) => v && typeof v === "object" && !Array.isArray(v) ? v : fail(at + " must be an object.");
   const arr = (v, n, at, min = 0) => Array.isArray(v) && v.length >= min && v.length <= n ? v : fail(at + " must contain " + min + "–" + n + " items.");
@@ -33,6 +34,7 @@
       out.scenes = arr(s.scenes,limits.scenes,"scenes",1).map(x=>normalize(x,depth+1));
       return out;
     }
+    if (s.type === "chart") return normalizeChart(s,out);
     if (s.type === "vector") {
       out.dimensions = num(s.dimensions,"dimensions",3,4,3);
       if (![3,4].includes(out.dimensions)) fail("dimensions must be 3 or 4.");
@@ -95,6 +97,45 @@
     out.links=normalizeLinks(s.links,nodeIds);
     return out;
   }
+  // Raw numeric data only: calculations and display coordinates are owned by the renderer.
+  function normalizeChart(s,out){
+    const kind=s.chart;
+    if(!chartTypes.includes(kind))fail("chart must be one of "+chartTypes.join(", ")+".");
+    out.chart=kind;
+    out.xLabel=str(s.xLabel,"xLabel",80,"");out.yLabel=str(s.yLabel,"yLabel",80,"");
+    out.unit=str(s.unit,"unit",24,"");
+    const categories=["bar","line","heatmap","pie","donut"].includes(kind);
+    const single=["histogram","pie","donut"].includes(kind);
+    const cap=["pie","donut"].includes(kind)?12:kind==="heatmap"?40:limits.chartLabels;
+    if(categories){
+      out.labels=arr(s.labels,cap,"labels",1).map((v,i)=>str(v,"labels["+i+"]",80));
+      if(new Set(out.labels).size!==out.labels.length)fail("Chart labels must be unique.");
+    }
+    const rowCap=kind==="heatmap"?24:limits.chartSeries;
+    let count=0;
+    const value=(v,at)=>num(v,at,-1e12,1e12);
+    out.series=arr(s.series,single?1:rowCap,"series",1).map((a,i)=>{
+      a=obj(a,"series["+i+"]");
+      const label=str(a.label,"series.label",80);
+      const values=arr(a.values,categories?out.labels.length:limits.chartValues,"series.values",categories?out.labels.length:1);
+      count+=values.length;
+      if(count>limits.chartValues)fail("Chart supports at most "+limits.chartValues+" values or points.");
+      return {label,color:color(a.color,[...palette,"#a3cde7","#ec9c78"][i%8],"series.color"),
+        values:values.map((v,j)=>kind==="scatter"
+          ?arr(v,2,"scatter point",2).map((x,k)=>value(x,"point["+j+"]["+k+"]"))
+          :value(v,"series.values["+j+"]"))};
+    });
+    if(new Set(out.series.map(a=>a.label)).size!==out.series.length)fail("Chart series labels must be unique.");
+    if(kind==="pie"||kind==="donut"){
+      const values=out.series[0].values;
+      if(values.some(v=>v<0)||!values.some(v=>v>0))fail("Pie and donut need nonnegative values with a positive total.");
+    }
+    if(kind==="histogram"){
+      out.bins=num(s.bins,"bins",1,50,Math.min(50,Math.ceil(Math.sqrt(count))));
+      if(!Number.isInteger(out.bins))fail("bins must be an integer.");
+    }
+    return out;
+  }
   function normalizeLinks(links,nodeIds){
     return arr(links===undefined?[]:links,limits.links,"links").map((l,i)=>{
       l=obj(l,"link");
@@ -135,5 +176,5 @@
     const normalizer=rows.reduce((sum,r)=>sum+Math.exp(r.logit/calc.temperature-max),0);
     return rows.map(r=>({...r,probability:Math.exp(r.logit/calc.temperature-max)/normalizer})).sort((a,b)=>b.probability-a.probability);
   }
-  window.MayaVizSchema = Object.freeze({parse,parseWithRepair,normalize,calculate,types,limits,palette});
+  window.MayaVizSchema = Object.freeze({parse,parseWithRepair,normalize,calculate,types,chartTypes,limits,palette});
 })();

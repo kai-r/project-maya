@@ -318,6 +318,125 @@ class VisualizationBrowser(unittest.TestCase):
             finally:
                 browser.close()
 
+    def test_charts(self):
+        server = ThreadingHTTPServer(("127.0.0.1", 0), functools.partial(Handler, directory=str(WEB.parent)))
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        url = f"http://127.0.0.1:{server.server_port}/"
+        with sync_playwright() as pw:
+            exe = os.environ.get("MAYA_TEST_CHROMIUM")
+            browser = pw.chromium.launch(args=["--use-angle=swiftshader", "--enable-unsafe-swiftshader"], **({"executable_path": exe} if exe else {}))
+            try:
+                page = browser.new_page(viewport={"width": 1440, "height": 900}, accept_downloads=True)
+                errors, external = [], []
+                page.on("pageerror", lambda e: errors.append(str(e)))
+                def confined(route):
+                    if route.request.url.startswith(url):
+                        route.continue_()
+                    else:
+                        external.append(route.request.url)
+                        route.abort()
+                page.route("**/*", confined)
+                page.goto(url)
+                page.wait_for_function("typeof window.paint === 'function'")
+                page.evaluate("window.studio(null)")
+                frame = page.frame_locator("#host .viz-host__frame")
+                cases = [
+                    ("Bar chart", "Average temperature by city", 8),
+                    ("Line chart", "Decode throughput by context", 12),
+                    ("Scatter plot", "Context size and throughput", 12),
+                    ("Histogram", "Request latency distribution", 6),
+                    ("Heatmap", "Log volume by server and hour", 24),
+                    ("Pie chart", "Log events by category", 5),
+                    ("Donut chart", "Local storage usage", 4),
+                    ("Box plot", "Latency variation by server", 3),
+                ]
+                for label, title, count in cases:
+                    with self.subTest(label=label):
+                        frame.locator("#library button").filter(has_text=label).click()
+                        expect(frame.locator("#sceneTitle")).to_have_text(title)
+                        expect(frame.locator(".transport")).to_be_hidden()
+                        expect(frame.locator("#zoomIn")).to_be_hidden()
+                        expect(frame.locator("#webgl")).to_be_hidden()
+                        expect(frame.locator("#outline button")).to_have_count(count)
+                        # Real canvas marks are painted, not just a successful schema parse.
+                        frame.locator("#canvas").evaluate("""c => new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))""")
+                        self.assertGreater(frame.locator("#canvas").evaluate("""c => {
+                            const data=c.getContext('2d').getImageData(0,0,c.width,c.height).data;
+                            let n=0;for(let i=3;i<data.length;i+=4)if(data[i]>0)n++;return n;
+                        }"""), 2500)
+                        frame.locator("#outline button").first.click()
+                        self.assertTrue(frame.locator("#inspector .kv").count()>0)
+                        if os.environ.get("MAYA_CHART_SCREENSHOTS"):
+                            frame.locator("#viewport").screenshot(path=str(Path(os.environ["MAYA_CHART_SCREENSHOTS"])/(label.replace(" ","-")+".png")))
+                # Statistics, strict schema validation, round-trip, actual geometry and hit testing.
+                self.assertTrue(frame.locator("#studio").evaluate("""e=>{
+                    const schema=MayaVizSchema,charts=MayaVizCharts;
+                    const bar=schema.normalize(MayaVizExamples.bar);
+                    const renderer=new MayaVizRenderer(document.createElement('div'),document.createElement('canvas'),document.createElement('canvas'));
+                    renderer.w=700;renderer.h=420;renderer.canvas.width=700;renderer.canvas.height=420;
+                    renderer.set(bar);renderer.draw({});
+                    const marks=renderer.hits;
+                    const negative=marks[0],positive=marks[1];
+                    if(marks.length!==8||!(negative.item.value<0&&positive.item.value>0))return false;
+                    if(Math.abs(negative.y-(positive.y+positive.h))>1.1)return false;
+                    if(renderer.pick(negative.x+negative.w/2,negative.y+negative.h/2)!==negative.item)return false;
+                    if(Math.abs(negative.h/positive.h-2.4/3.6)>.02)return false;
+                    const bins=charts.histogram([0,1,2,3,4],2);
+                    if(bins[0].count!==2||bins[1].count!==3)return false;
+                    if(charts.histogram([3,3,3],4).reduce((a,b)=>a+b.count,0)!==3)return false;
+                    const box=charts.boxStats([1,2,3,4,5,6,7,8,100]);
+                    if(box.q1!==3||box.median!==5||box.q3!==7||box.low!==1||box.high!==8||box.outliers[0]!==100)return false;
+                    const pie=schema.normalize(MayaVizExamples.donut);
+                    renderer.set(pie);renderer.draw({});
+                    const h=renderer.hits[0],cx=h.x+h.w/2,cy=h.y+h.h/2;
+                    if(renderer.pick(cx,cy)!==null||renderer.pick(cx,cy-h.h*.42)!==h.item)return false;
+                    if(Math.abs(renderer.chartModel.items.reduce((a,b)=>a+b.share,0)-1)>1e-12)return false;
+                    const types=schema.chartTypes;
+                    for(const type of types){
+                        const n=schema.normalize(MayaVizExamples[type]);
+                        if(JSON.stringify(schema.parse(JSON.stringify(n)))!==JSON.stringify(n))return false;
+                    }
+                    for(const bad of [
+                        {...bar,labels:['only one']},{...bar,series:[{label:'bad',values:[1,2,3,'4']}]},
+                        {...bar,chart:'bogus'},{...pie,series:[{label:'bad',values:[1,-1,2,3]}]},
+                        {...pie,series:[{label:'zero',values:[0,0,0,0]}]},
+                        {...schema.normalize(MayaVizExamples.scatter),series:[{label:'bad pair',values:[[1,2,3]]}]},
+                        {...schema.normalize(MayaVizExamples.histogram),bins:2.5},
+                        {...schema.normalize(MayaVizExamples.heatmap),series:[{label:'bad row',values:[5]}]},
+                        {...bar,series:[{label:'over',values:[1,2,3,Infinity]}]}
+                    ]){try{schema.normalize(bad);return false;}catch{}}
+                    return true;
+                }"""))
+                frame.locator("#library button").filter(has_text="Bar chart").click()
+                with page.expect_download() as dl:
+                    frame.locator("#exportPng").click()
+                self.assertTrue(dl.value.suggested_filename.endswith(".png"))
+                with page.expect_download() as dl:
+                    frame.locator("#exportJson").click()
+                self.assertTrue(dl.value.suggested_filename.endswith(".json"))
+                source = frame.locator("#studio").evaluate("e=>JSON.stringify(MayaVizExamples.bar)")
+                page.evaluate("s=>window.paint(s)", chr(96)*3+"maya-viz"+chr(10)+source+chr(10)+chr(96)*3)
+                page.locator("[data-viz-source]").click()
+                inline = page.frame_locator("#answer .viz-host__frame")
+                expect(inline.locator("#sceneTitle")).to_have_text("Average temperature by city")
+                expect(inline.locator(".transport")).to_be_hidden()
+                inline.locator("#fullscreenBtn").click()
+                expect(inline.locator("#sourceBtn")).to_be_visible()
+                inline.locator("#fullscreenBtn").click()
+                expect(inline.locator("#sourceBtn")).to_be_hidden()
+                # Chart can also occur in a deck, and playback controls return for a normal graph.
+                page.evaluate("s=>window.studio(s)",frame.locator("#studio").evaluate("""e=>JSON.stringify({version:1,type:'presentation',title:'Mixed',scenes:[MayaVizExamples.bar,MayaVizExamples.graph]})"""))
+                expect(frame.locator("#sceneTitle")).to_have_text("Average temperature by city")
+                expect(frame.locator(".transport")).to_be_hidden()
+                frame.locator("#nextSlide").click()
+                expect(frame.locator(".transport")).to_be_visible()
+                self.assertEqual(external, [])
+                self.assertEqual(errors, [])
+            finally:
+                browser.close()
+
     def test_preferences(self):
         server = ThreadingHTTPServer(("127.0.0.1", 0), functools.partial(Handler, directory=str(WEB.parent)))
         threading.Thread(target=server.serve_forever, daemon=True).start()
@@ -381,6 +500,14 @@ class VisualizationBrowser(unittest.TestCase):
                     ("Infrastructure","Qdrant"),
                     ("LLM inference","LM-head calculation"),
                     ("Presentation","five-slide"),
+                    ("Bar chart","grouped bar chart"),
+                    ("Line chart","context sizes"),
+                    ("Scatter plot","scatter plot"),
+                    ("Histogram","raw latency samples"),
+                    ("Heatmap","matrix of actual sample counts"),
+                    ("Pie chart","pie chart"),
+                    ("Donut chart","donut chart"),
+                    ("Box plot","box plot"),
                 ]:
                     studio.locator("#library button").filter(has_text=label).click()
                     studio.locator("#copyExamplePrompt").click()

@@ -12,7 +12,7 @@ No npm install, CDN, remote fonts, API key or engine restart is needed at runtim
 
 ## Workspace
 
-- Scene library: flow graph, spatial 3D scene, 3D/4D vector space, timeline, layered infrastructure, inference and a presentation.
+- Scene library: flow graph, spatial 3D scene, 3D/4D vector space, timeline, layered infrastructure, inference, a presentation, and eight statistical chart examples (bar, line, scatter, histogram, heatmap, pie, donut, box).
 - Viewport: click an object (or its outline entry), drag to rotate a spatial camera or pan a 2D graph, zoom, reset, and
   optionally auto-orbit. Play/pause, speed, and scrub controls affect the illustrative flows and timeline playhead.
 - Spatial labels adapt to the projected camera view, available viewport space and node density. **Labels: Auto**
@@ -24,7 +24,9 @@ No npm install, CDN, remote fonts, API key or engine restart is needed at runtim
 - For 4D data, rotate X–W, Y–W or Z–W by angle or Spin W. The displayed coordinates are an orthogonal projection into
   XYZ; a selected point's five nearest neighbors use **all** input coordinates and Euclidean distance, not the projection.
 - Inspector: object details, links, layers, time ranges, vector coordinates and candidate probabilities. Inference nodes
-  can also contain a small numerical calculation; the renderer computes each dot product and stable softmax locally.
+  can also contain a small numerical calculation; the renderer computes each dot product and stable softmax locally. Charts
+  expose numeric values, derived histogram counts, shares or box statistics in the inspector. Charts use Canvas, not WebGL;
+  they have no animation or camera controls and are responsive to the viewport.
 - Source: edit and validate declarative JSON. Import a .json file; export a scene/presentation as normalized JSON or
   the visible scene as a PNG. PNG captures the viewport (including labels), not the surrounding controls.
 - Present: hide the side panels, optionally enter browser full screen, and navigate the presentation's scenes.
@@ -38,7 +40,7 @@ The outer object always contains:
 | Field | Type | Meaning |
 | --- | --- | --- |
 | `version` | number, **1** | Schema version |
-| `type` | string | `graph`, `scene`, `vector`, `timeline`, `infrastructure`, `inference`, or `presentation` |
+| `type` | string | `graph`, `scene`, `vector`, `timeline`, `infrastructure`, `inference`, `presentation`, or `chart` |
 | `title` | string | Scene or presentation title |
 | `description` | optional string | Context or explanation |
 | `origin` | optional string | `example`, `provided` (default), `recorded` |
@@ -117,6 +119,50 @@ Set `unit` (default s) and `events` (1–120), each with `id`, `label`, `time` (
 `lane` (up to 16 distinct lanes), `color`, `description`. Coordinates are relative numeric time values, not absolute dates.
 A duration of zero is a milestone. A timeline's scrubber spans from zero through the latest event end.
 
+### Statistical charts
+
+Use `type: "chart"` and the `chart` subtype. Numeric values are preserved by the schema; do not convert
+data into graph nodes or link weights. Select any chart example under **Viz Examples** to preview it,
+copy a compact prompt, or insert that prompt in chat.
+
+```maya-viz
+{
+  "version": 1,
+  "type": "chart",
+  "chart": "bar",
+  "title": "Average temperature by city",
+  "origin": "example",
+  "unit": "°C",
+  "labels": ["Oslo", "Bergen", "Trondheim", "Tromsø"],
+  "series": [
+    {"label":"1 January","values":[-2.4,3.6,-3.6,-5.8]},
+    {"label":"2 January","values":[-1.4,4.1,-2.8,-4.6]}
+  ]
+}
+```
+
+| Subtype | Data | Rendering |
+| --- | --- | --- |
+| `bar` | Labels and one or more equal-length series | Grouped bars from a common zero baseline, including negative values |
+| `line` | Labels and one or more equal-length series | Connected observations, in supplied category order, with even category spacing |
+| `scatter` | Each series contains `values: [[x,y],...]` | Numeric X and Y axes, no connecting lines |
+| `histogram` | One series of raw samples, optional integer `bins` (1–50) | Equal-width bins from minimum to maximum; last interval includes its upper bound |
+| `heatmap` | Labels are columns; each series is a row of matching values | Color scale from actual extrema; diverging scale around zero for mixed signs |
+| `pie` / `donut` | Labels and one series of nonnegative numbers with positive total | Shares computed locally; donut also shows total |
+| `box` | One or more series of raw samples | Linearly interpolated quartiles, median, 1.5×IQR whiskers to observed inliers, and outlier points |
+
+Every series has a unique `label`, `values`, and optional `color` (#RRGGBB). For categorical
+charts, `labels` must be unique. Optional `xLabel`, `yLabel`, and `unit` describe the axes/values.
+Line charts use equally spaced categories; use scatter for numeric X coordinates. Histograms and box plots
+compute statistics from raw samples and do not require generated bin counts or quartiles. Identical observations
+get a small padded histogram domain. Pie/donut slices and heatmap cell colors are inferred from the data.
+No data is synthesized by the chart renderer. The existing schema v1 limits also apply; chart-specific limits
+are 1–8 series (heatmap up to 24 rows), 60 category labels (heatmap 40, pie/donut 12), 1,200 total numeric
+values or coordinate pairs, and finite numbers in [-1e12,1e12]. Long category labels may be abbreviated
+in the viewport; the full labels and values are available in the inspector and JSON. Chart examples are
+illustrative. The chart renderer supports the same Source, JSON, PNG, full screen, and presentation integration
+as other scenes, and requires no extra library, remote assets, or execution of model-supplied code.
+
 ### Presentation
 
 Set `type: "presentation"` and `scenes` containing 1–12 complete non-presentation scene objects. Each scene can use a
@@ -147,6 +193,6 @@ python -m unittest serve.test_visualization_browser -v
 ```
 
 Set `MAYA_TEST_CHROMIUM` to an existing Chromium executable if preferred. The browser test uses software WebGL,
-checks adaptive label bounds, collision avoidance, density modes, camera rotation, selection, streaming fences, inline/source switching, stable inline rendering during later text, isolation, all scene types, selection, numerical projection/distance/softmax, source validation and downloads. The visualizations can be viewed on desktop or mobile; on small screens select an object and use Inspect.
+checks adaptive label bounds, collision avoidance, density modes, camera rotation, selection, streaming fences, inline/source switching, stable inline rendering during later text, isolation, all scene types, selection, numerical projection/distance/softmax, all eight charts, signed bar geometry, histogram bins, quartiles/outliers, donut hit testing, chart source validation, all fifteen example prompts and downloads. The visualizations can be viewed on desktop or mobile; on small screens select an object and use Inspect.
 
 See [LICENSES.md](../LICENSES.md) for the pinned Three.js distribution.

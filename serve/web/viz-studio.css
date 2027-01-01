@@ -64,3 +64,11 @@
 .example-actions:not([hidden]){display:flex;flex-wrap:wrap;gap:4px;flex:none}
 .example-actions button{flex:1;font-size:11px;padding:5px 6px}
 @media(max-width:460px){.example-actions:not([hidden]){margin-top:4px}.example-actions button{flex:0 1 auto}}
+
+/* Charts have no animation or camera controls; preserve normal chat scrolling. */
+.chart-mode #canvas,.chart-mode #viewport:active #canvas{cursor:default}
+.chart-mode .viewport{touch-action:pan-y}
+.chart-mode .viewhint{display:none}
+
+.library-group{font-size:10px;font-weight:650;color:var(--muted);padding:12px 8px 4px;border-top:1px solid var(--line);margin-top:7px}
+@media(max-width:460px){.library-group{margin:0;padding:6px;display:flex;align-items:center;border-top:0;border-left:1px solid var(--line);flex:none}}

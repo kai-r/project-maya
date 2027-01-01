@@ -54,7 +54,7 @@
       <div class="source-actions"><button id="restoreSource">Restore</button><button id="applySource" class="primary">Apply scene</button></div>
     </section>
   </div>`;
-  const library=[["graph","Flow graph","2D"],["scene","Spatial scene","3D"],["vector","Vector space","3D / 4D"],["timeline","Timeline","2D"],["infrastructure","Infrastructure","LAYERS"],["inference","LLM inference","3D"],["presentation","Presentation","DECK"]];
+  const library=[["graph","Flow graph","2D"],["scene","Spatial scene","3D"],["vector","Vector space","3D / 4D"],["timeline","Timeline","2D"],["infrastructure","Infrastructure","LAYERS"],["inference","LLM inference","3D"],["presentation","Presentation","DECK"],["bar","Bar chart","CHART"],["line","Line chart","CHART"],["scatter","Scatter plot","CHART"],["histogram","Histogram","CHART"],["heatmap","Heatmap","CHART"],["pie","Pie chart","CHART"],["donut","Donut chart","CHART"],["box","Box plot","CHART"]];
   const r=new MayaVizRenderer($("viewport"),$("webgl"),$("canvas"));
   let doc=null,active=null,page=0,activeKey="graph",source="",customSource="",selection=null,initialReceived=false;
   const reduced=matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -72,8 +72,8 @@
     const nav=$("library");nav.replaceChildren();
     $("exampleActions").hidden=!exampleMode||activeKey==="custom";
     const entries=customSource?[["custom","Custom scene","JSON"],...library]:library;
-    for(const [key,title,type] of entries){const b=el("button","library-item");b.type="button";b.setAttribute("aria-current",String(key===activeKey));
-      const icon=el("span","library-icon",({graph:"⌘",scene:"◇",vector:"✥",timeline:"≋",infrastructure:"▱",inference:"◈",presentation:"▤",custom:"{ }"})[key]);icon.setAttribute("aria-hidden","true");
+    for(const [key,title,type] of entries){if(key==="bar")nav.append(el("div","library-group","Charts"));const b=el("button","library-item");b.type="button";b.setAttribute("aria-current",String(key===activeKey));
+      const icon=el("span","library-icon",({graph:"⌘",scene:"◇",vector:"✥",timeline:"≋",infrastructure:"▱",inference:"◈",presentation:"▤",bar:"▥",line:"⌁",scatter:"⋰",histogram:"▥",heatmap:"▦",pie:"◔",donut:"◉",box:"⊞",custom:"{ }"})[key]);icon.setAttribute("aria-hidden","true");
       const content=el("span","library-copy");content.append(el("strong","",title),el("small","",type));b.append(icon,content);b.addEventListener("click",()=>loadKey(key));nav.append(b);}
   }
   function loadKey(key){
@@ -91,15 +91,19 @@
     $("angle").value="0";$("plane").value="xw";write("angleValue","0°");setPressed("spin",false);setPressed("orbit",false);
     $("slides").hidden=doc.type!=="presentation";write("slideCount",doc.type==="presentation"?(page+1)+" / "+doc.scenes.length:"");
     $("prevSlide").disabled=page===0;$("nextSlide").disabled=doc.type!=="presentation"||page>=doc.scenes.length-1;
-    const kind={graph:"2D graph",scene:"3D spatial scene",vector:active.dimensions+"D vector space",timeline:"Timeline",infrastructure:"Layered infrastructure",inference:"LLM inference"}[active.type];
+    const isChart=active.type==="chart";
+    const chartNames={bar:"Bar chart",line:"Line chart",scatter:"Scatter plot",histogram:"Histogram",heatmap:"Heatmap",pie:"Pie chart",donut:"Donut chart",box:"Box plot"};
+    const kind=isChart?chartNames[active.chart]:{graph:"2D graph",scene:"3D spatial scene",vector:active.dimensions+"D vector space",timeline:"Timeline",infrastructure:"Layered infrastructure",inference:"LLM inference"}[active.type];
     write("sceneType",kind);write("sceneTitle",active.title);write("sceneDescription",active.description);write("origin",active.origin.toUpperCase());
     $("origin").title=active.origin==="example"?"Sample data — not a live system":active.origin==="recorded"?"Marked recorded by source; not verified by this viewer":"User/model provided data — not independently verified";
     $("fourControls").hidden=!(active.type==="vector"&&active.dimensions===4);
-    $("labels").hidden=!r.spatial;$("orbit").hidden=!r.spatial;$("zoomIn").hidden=active.type==="timeline";$("zoomOut").hidden=active.type==="timeline";
-    $("resetView").hidden=active.type==="timeline";
-    write("viewLabel",r.spatial?"Perspective · "+(active.type==="vector"&&active.dimensions===4?"XYZ projection":"XYZ"):"Orthographic");
+    $("studio").classList.toggle("chart-mode",isChart);
+    document.querySelector(".transport").hidden=isChart;
+    $("labels").hidden=!r.spatial;$("orbit").hidden=!r.spatial;$("zoomIn").hidden=isChart||active.type==="timeline";$("zoomOut").hidden=isChart||active.type==="timeline";
+    $("resetView").hidden=isChart||active.type==="timeline";
+    write("viewLabel",isChart?"Data chart":r.spatial?"Perspective · "+(active.type==="vector"&&active.dimensions===4?"XYZ projection":"XYZ"):"Orthographic");
     write("renderMode",r.spatial?(r.glFailed?"Canvas fallback":"WebGL"):"Canvas");
-    write("viewHint",inline&&active.type!=="timeline"?"Drag to rotate/pan · Ctrl + scroll to zoom":active.type==="timeline"?"Scrub the playhead · select an event":r.spatial?"Drag to orbit · scroll to zoom · select objects":"Drag to pan · scroll to zoom · select nodes");
+    write("viewHint",isChart?"Select a value to inspect":inline&&active.type!=="timeline"?"Drag to rotate/pan · Ctrl + scroll to zoom":active.type==="timeline"?"Scrub the playhead · select an event":r.spatial?"Drag to orbit · scroll to zoom · select objects":"Drag to pan · scroll to zoom · select nodes");
     buildLegend();renderSummary();$("search").value="";renderOutline();renderInspector();
     if(active.origin==="example"&&active.type==="vector"&&!active.links.length)select(active.points[0]);
     if(active.origin==="example"&&active.type==="inference")select(active.nodes[active.nodes.length-1]);
@@ -111,8 +115,9 @@
     for(const item of rows){const child=el("span","legend-entry"),dot=el("i","");dot.style.backgroundColor=item.color;child.append(dot,document.createTextNode(item.label));l.append(child);}
     l.hidden=!rows.length;
   }
-  function items(){return active.type==="vector"?active.clusters:active.type==="timeline"?active.events:active.nodes;}
+  function items(){return active.type==="chart"?r.chartModel.items:active.type==="vector"?active.clusters:active.type==="timeline"?active.events:active.nodes;}
   function summaryMetrics(){
+    if(active.type==="chart")return [["Series",active.series.length],["Values",active.series.reduce((sum,a)=>sum+a.values.length,0)],...(active.chart==="histogram"?[["Bins",active.bins]]:[])];
     if(active.type==="vector")return [["Vectors",active.points.length.toLocaleString()],["Clusters",active.clusters.length],["Dimensions",active.dimensions],...(active.links.length?[["Provided links",active.links.length]]:[])];
     if(active.type==="timeline")return [["Events",active.events.length],["Lanes",new Set(active.events.map(e=>e.lane)).size],["Duration",fmt(duration())+" "+active.unit]];
     return [["Nodes",active.nodes.length],["Links",active.links.length],...(active.layers.length?[["Layers",active.layers.length]]:[])];
@@ -135,10 +140,12 @@
   function select(item){if(!active)return;selection=item;r.setSelection(item);renderOutline();renderInspector();frameDirty=true;}
   function renderInspector(){
     const out=$("inspector");out.replaceChildren();
-    if(!selection){out.append(el("p","empty","Select a node, cluster, data point or event to inspect its properties."));return;}
+    if(!selection){out.append(el("p","empty","Select an object or data value to inspect its properties."));return;}
     out.append(el("h3","",selection.label||selection.id),el("div","inspect-id",selection.id));
     if(selection.description)out.append(el("p","inspect-description",selection.description));
-    if(active.type==="vector"){
+    if(active.type==="chart"){
+      for(const [k,v] of selection.detail)out.append(labelText(k,v));
+    }else if(active.type==="vector"){
       if(selection.position){
         const names=["X","Y","Z","W"];selection.position.forEach((n,i)=>out.append(labelText(names[i],fmt(n))));
         const cl=active.clusters.find(c=>c.id===selection.cluster);out.append(labelText("Cluster",cl.label));
@@ -186,7 +193,7 @@
     const delta=lastTime?Math.min(.1,(now-lastTime)/1000):0;
     // Render at up to 30 FPS; when paused, repaint only for input or resize.
     if(now-lastDraw<30)return;lastTime=now;lastDraw=now;st.delta=delta;
-    if(st.playing){st.elapsed=(st.elapsed+delta*st.speed)%duration();if(st.spin&&active.dimensions===4){st.angle=((st.angle+delta*22*st.speed+180)%360)-180;$("angle").value=String(Math.round(st.angle));write("angleValue",Math.round(st.angle)+"°");}frameDirty=true;}
+    if(st.playing&&active.type!=="chart"){st.elapsed=(st.elapsed+delta*st.speed)%duration();if(st.spin&&active.dimensions===4){st.angle=((st.angle+delta*22*st.speed+180)%360)-180;$("angle").value=String(Math.round(st.angle));write("angleValue",Math.round(st.angle)+"°");}frameDirty=true;}
     if(!frameDirty)return;
     st.progress=st.elapsed/duration();$("scrub").value=String(Math.round(st.progress*1000));write("timeLabel",st.elapsed.toFixed(1)+" "+(active.type==="timeline"?active.unit:"s"));
     r.draw(st);frameDirty=false;
@@ -244,9 +251,9 @@
   }if(e.pointerId!==pointer.id)return;const dx=e.clientX-pointer.x,dy=e.clientY-pointer.y;if(Math.abs(dx)+Math.abs(dy)>2||pointer.moved){pointer.moved=true;r.hover=null;r.drag(dx,dy);st.orbit=false;setPressed("orbit",false);frameDirty=true;pointer.x=e.clientX;pointer.y=e.clientY;}});
   view.addEventListener("pointerup",e=>{if(pointer&&!pointer.moved)select(pointer.item);pointer=null;});
   view.addEventListener("pointerleave",()=>{r.hover=null;frameDirty=true;});
-  view.addEventListener("pointercancel",()=>{pointer=null;});view.addEventListener("wheel",e=>{if(!active||active.type==="timeline"||(inline&&!document.fullscreenElement&&!e.ctrlKey))return;e.preventDefault();r.magnify(Math.exp(-e.deltaY*.001));frameDirty=true;},{passive:false});
+  view.addEventListener("pointercancel",()=>{pointer=null;});view.addEventListener("wheel",e=>{if(!active||["timeline","chart"].includes(active.type)||(inline&&!document.fullscreenElement&&!e.ctrlKey))return;e.preventDefault();r.magnify(Math.exp(-e.deltaY*.001));frameDirty=true;},{passive:false});
   window.addEventListener("keydown",e=>{if(e.key==="Escape"&&!$("sourcePanel").hidden){$("sourcePanel").hidden=true;return;}if(e.key==="Escape"&&presenting){present(false);return;}if(/INPUT|SELECT|TEXTAREA|BUTTON/.test(document.activeElement?.tagName))return;
-    if(e.code==="Space"){e.preventDefault();$("play").click();}
+    if(e.code==="Space"&&active?.type!=="chart"){e.preventDefault();$("play").click();}
     if(doc?.type==="presentation"&&e.key==="ArrowRight")$("nextSlide").click();
     if(doc?.type==="presentation"&&e.key==="ArrowLeft")$("prevSlide").click();
   });

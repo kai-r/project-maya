@@ -4,7 +4,7 @@ import {vizPreferences} from "./viz-preferences.js";
 import {closeDialog, copyText, emit, openDialog, S} from "./state.js";
 import {focusInput, updateCtxMeter} from "./chats.js";
 
-const urls = ["three-vendor.min.js", "viz-schema.js", "viz-examples.js", "viz-renderers.js", "viz-studio.js"]
+const urls = ["three-vendor.min.js", "viz-schema.js", "viz-examples.js", "viz-charts.js", "viz-renderers.js", "viz-studio.js"]
   .map(file => new URL("./" + file, import.meta.url).href);
 const css = ["tokens.css", "viz-studio.css"].map(file => new URL("./" + file, import.meta.url).href);
 // The examples are small LLM tasks, not a copy of the potentially large built-in dataset.
@@ -15,6 +15,14 @@ const examplePrompts = Object.freeze({
   timeline:"Create a timeline of an Ansible deployment: gather facts, validate configuration, stage changes on two servers in parallel, restart services and verify health. Include execution lanes and illustrative start times and durations.",
   infrastructure:"Create a layered 3D infrastructure visualization of a local AI platform with four layers: access, services, compute and storage. Include a browser, Maya API, MCP knowledge service, RAG pipeline, CPU, GPU, Qdrant, MariaDB and local model archive.",
   inference:"Create a 3D LLM inference visualization showing token IDs, embeddings, attention, KV cache, feed-forward network, LM head and next-token selection. Include one small illustrative LM-head calculation with matching input and weight dimensions.",
+  bar:"Create a grouped bar chart of average temperature (°C) for Oslo, Bergen, Trondheim and Tromsø for two illustrative January days. Include positive and negative values and a zero baseline.",
+  line:"Create a line chart comparing illustrative token throughput of Talos1 and Talos2 over six consecutive context sizes (8k, 16k, 24k, 32k, 48k, 64k).",
+  scatter:"Create a scatter plot of twelve illustrative requests, comparing context size in thousands of tokens (X) and decode throughput in tokens per second (Y).",
+  histogram:"Create a histogram of twenty illustrative request latencies in milliseconds, with six bins. Provide the raw latency samples, not precomputed counts.",
+  heatmap:"Create a heatmap of illustrative hourly log event counts for four servers at six times of day. Use a matrix of actual sample counts.",
+  pie:"Create a pie chart of illustrative log events split into web, system, application, authentication and network events. Supply nonnegative counts.",
+  donut:"Create a donut chart showing illustrative storage usage by model weights, documents, logs and backups. Supply nonnegative sizes in GB.",
+  box:"Create a box plot comparing illustrative response latencies (ms) on three servers. Provide ten raw samples per server, including one outlier.",
   presentation:"Create a five-slide interactive presentation of a local AI platform: a retrieval flow graph, a layered infrastructure diagram, a small 4D vector space, an LLM inference scene and a deployment timeline. Keep each scene compact and self-contained."
 });
 const promptFor = key => typeof key === "string" && Object.hasOwn(examplePrompts, key)
