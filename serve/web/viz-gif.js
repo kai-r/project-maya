@@ -69,12 +69,15 @@
   }
   // Keep playback speed and one cycle's timing; sample fewer frames for
   // long/slow clips rather than speeding them up. Very long timelines are clipped.
-  function plan(duration,speed){
+  function plan(duration,speed,{orbit=false}={}){
     const seconds=duration/speed,total=Math.max(2,Math.min(6400,Math.round(seconds*100)));
     const frames=Math.min(160,Math.max(1,Math.ceil(total/10)));
     return {frames,total,clipped:seconds>64,sample(i){
       const start=Math.round(i*total/frames),end=Math.round((i+1)*total/frames);
-      return {elapsed:start/100*speed,delay:end-start};
+      // One complete camera revolution per exported clip, regardless of
+      // playback speed or frame budget. The loop supplies the 360° endpoint;
+      // don't duplicate the first view as a final frame.
+      return {elapsed:start/100*speed,delay:end-start,azimuthOffset:orbit?2*Math.PI*start/total:0};
     }};
   }
   window.MayaVizGif=Object.freeze({Encoder,plan});

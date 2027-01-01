@@ -14,7 +14,7 @@
           <button id="copyExamplePrompt" type="button" title="Copy this example's prompt to the clipboard">Copy prompt</button>
           <button id="useExamplePrompt" type="button" title="Add this example's prompt to your chat without sending it">Use in chat</button>
         </div>
-        <button id="sourceBtn" title="Edit the scene's JSON">Source</button><button id="importBtn" hidden>Import</button><button id="exportJson">JSON</button><button id="exportPng">PNG</button><button id="exportGif" title="Export an animated GIF at the selected playback speed" hidden>GIF</button><button id="fullscreenBtn" hidden>Full screen</button><button id="presentBtn" class="primary">Present</button><input id="importFile" type="file" accept=".json,application/json" hidden></div>
+        <button id="sourceBtn" title="Edit the scene's JSON">Source</button><button id="importBtn" hidden>Import</button><button id="exportJson">JSON</button><button id="exportPng">PNG</button><button id="exportGif" title="Export an animated GIF at the selected playback speed (Orbit on: full 360° turn)" hidden>GIF</button><button id="fullscreenBtn" hidden>Full screen</button><button id="presentBtn" class="primary">Present</button><input id="importFile" type="file" accept=".json,application/json" hidden></div>
     </header>
     <div class="workspace">
       <aside class="left pane">
@@ -241,8 +241,10 @@
   $("exportGif").addEventListener("click",async()=>{
     if(gifJob){cancelGif();return;}
     if(!active||active.type==="chart")return;
-    const job={cancelled:false},scene=active,speed=st.speed,settings={...st},plan=MayaVizGif.plan(duration(),speed);
-    gifJob=job;write("exportGif","Cancel GIF");notice("Preparing GIF…");
+    const job={cancelled:false},scene=active,speed=st.speed,settings={...st};
+    const orbit=r.spatial&&settings.orbit,plan=MayaVizGif.plan(durationFor(scene),speed,{orbit});
+    const orbitNote=orbit?" · 360° orbit":"";
+    gifJob=job;write("exportGif","Cancel GIF");notice("Preparing GIF…"+orbitNote);
     let capture;
     try{
       capture=r.exportRenderer(800);
@@ -252,17 +254,17 @@
         // Yield between frames to keep the chat and cancel button responsive.
         await new Promise(resolve=>setTimeout(resolve,0));
         if(job.cancelled)return;
-        const {elapsed,delay}=plan.sample(i);
+        const {elapsed,delay,azimuthOffset}=plan.sample(i);
         const angle=settings.spin&&scene.dimensions===4?((settings.angle+elapsed*22+180)%360+360)%360-180:settings.angle;
-        capture.az=initialAz+(settings.orbit?elapsed*.055:0);
+        capture.az=initialAz+azimuthOffset;
         capture.draw({...settings,playing:true,orbit:false,angle,elapsed,progress:elapsed/durationFor(scene),delta:0});
         capture.capture(out);
         encoder.frame(out.getContext("2d").getImageData(0,0,out.width,out.height).data,delay);
-        notice("Exporting GIF · "+Math.round((i+1)/plan.frames*100)+"%");
+        notice("Exporting GIF · "+Math.round((i+1)/plan.frames*100)+"%"+orbitNote);
       }
       if(!job.cancelled){
         download(encoder.finish(),safeName(scene.title)+".gif");
-        notice("GIF export requested · "+speed+"×"+(plan.clipped?" · first 64 s":""));
+        notice("GIF export requested · "+speed+"×"+orbitNote+(plan.clipped?" · first 64 s":""));
       }
     }catch(e){if(!job.cancelled)notice("GIF export failed: "+e.message);}
     finally{capture?.disposeExport();if(gifJob===job){gifJob=null;write("exportGif","GIF");}}

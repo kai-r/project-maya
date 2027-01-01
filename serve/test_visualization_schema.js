@@ -109,3 +109,28 @@ test("GIF speed, duration, sample and export limits",async()=>{
   assert.equal(long.clipped,true);
   assert.throws(()=>new gif.Encoder(801,20));
 });
+test("GIF orbit completes exactly one revolution at every playback speed",()=>{
+  const gif=window.MayaVizGif,turn=2*Math.PI;
+  for(const speed of [.25,.5,1,2,4]){
+    const plan=gif.plan(16,speed,{orbit:true});
+    const fixed=gif.plan(16,speed);
+    assert.equal(plan.total,1600/speed);
+    assert.equal(plan.frames,fixed.frames);
+    assert.equal(plan.sample(0).azimuthOffset,0);
+    let time=0;
+    for(let i=0;i<plan.frames;i++){
+      const sample=plan.sample(i),stationary=fixed.sample(i);
+      assert.equal(sample.elapsed,stationary.elapsed);
+      assert.equal(sample.delay,stationary.delay);
+      assert.equal(stationary.azimuthOffset,0);
+      assert.ok(Math.abs(sample.azimuthOffset-turn*time/plan.total)<1e-12);
+      assert.ok(sample.azimuthOffset<turn);
+      time+=sample.delay;
+      // The final angular step lands on the first view at loop restart.
+      const next=i+1===plan.frames?turn:plan.sample(i+1).azimuthOffset;
+      assert.ok(Math.abs(next-sample.azimuthOffset-turn*sample.delay/plan.total)<1e-12);
+    }
+    assert.equal(time,plan.total);
+    assert.equal(plan.clipped,false);
+  }
+});

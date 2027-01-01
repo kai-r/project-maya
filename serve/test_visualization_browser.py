@@ -6,6 +6,7 @@ Set MAYA_TEST_CHROMIUM to an existing Chromium executable if desired.
 import functools
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 import json
+import math
 import os
 from pathlib import Path
 import threading
@@ -608,6 +609,18 @@ class VisualizationBrowser(unittest.TestCase):
                 page.evaluate("window.studio(null)")
                 frame = page.frame_locator("#host .viz-host__frame")
                 frame.locator("#library button").filter(has_text="Spatial scene").click()
+                # Observe the actual capture renderer, not only the timing plan.
+                frame.locator("#studio").evaluate("""e=>{
+                    const original=MayaVizRenderer.prototype.exportRenderer;
+                    MayaVizRenderer.prototype.exportRenderer=function(...args){
+                        const copy=original.apply(this,args);
+                        const record=window.orbitCapture={start:copy.az,liveStart:this.az,frames:[]};
+                        const draw=copy.draw.bind(copy),dispose=copy.disposeExport.bind(copy);
+                        copy.draw=state=>{record.frames.push([copy.az,state.elapsed]);return draw(state);};
+                        copy.disposeExport=()=>{record.liveEnd=this.az;dispose();};
+                        return copy;
+                    };
+                }""")
                 frame.locator("#orbit").click()
                 frame.locator("#speed").select_option("4")
                 with page.expect_download(timeout=60000) as dl:
@@ -617,6 +630,20 @@ class VisualizationBrowser(unittest.TestCase):
                     first = image.convert("RGB")
                     image.seek(20)
                     self.assertIsNotNone(ImageChops.difference(first, image.convert("RGB")).getbbox())
+                    total = 0
+                    for i in range(image.n_frames):
+                        image.seek(i)
+                        total += image.info["duration"]
+                    self.assertEqual(total, 4000)
+                expect(frame.locator("#exportGif")).to_have_text("GIF")
+                record = frame.locator("#studio").evaluate("e=>window.orbitCapture")
+                self.assertEqual(len(record["frames"]), 40)
+                self.assertAlmostEqual(record["start"], record["liveStart"])
+                self.assertAlmostEqual(record["liveStart"], record["liveEnd"])
+                for i, (azimuth, elapsed) in enumerate(record["frames"]):
+                    self.assertAlmostEqual(azimuth - record["start"], 2 * math.pi * i / 40)
+                    self.assertAlmostEqual(elapsed, 16 * i / 40)
+                expect(frame.locator("#status")).to_contain_text("360° orbit")
                 expect(frame.locator("#play")).to_have_text("Play")
                 expect(frame.locator("#orbit")).to_have_attribute("aria-pressed", "true")
                 # Export is cancellable, and static charts never offer GIF.
