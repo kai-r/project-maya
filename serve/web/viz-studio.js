@@ -29,7 +29,7 @@
         <div id="viewport" class="viewport" tabindex="0" aria-label="Interactive scene. Drag to rotate or pan, scroll to zoom. Select an object using the scene outline.">
           <canvas id="webgl" aria-hidden="true"></canvas><canvas id="canvas" aria-label="Scene visualization"></canvas>
           <div class="viewport-meta"><span id="viewLabel"></span><span id="renderMode" class="subtle"></span></div>
-          <div class="viewtools"><button id="orbit" aria-pressed="false" title="Automatic orbit">Orbit</button><button id="zoomIn" aria-label="Zoom in" title="Zoom in">+</button><button id="zoomOut" aria-label="Zoom out" title="Zoom out">−</button><button id="resetView" title="Reset camera">Reset</button><button id="inspectBtn" aria-pressed="false">Inspect</button></div>
+          <div class="viewtools"><select id="labels" aria-label="Label density" title="Adaptive 3D labels: show more, or only selected and hovered objects"><option value="auto">Labels: Auto</option><option value="more">Labels: More</option><option value="selected">Labels: Focus</option></select><button id="orbit" aria-pressed="false" title="Automatic orbit">Orbit</button><button id="zoomIn" aria-label="Zoom in" title="Zoom in">+</button><button id="zoomOut" aria-label="Zoom out" title="Zoom out">−</button><button id="resetView" title="Reset camera">Reset</button><button id="inspectBtn" aria-pressed="false">Inspect</button></div>
           <div id="legend" class="legend"></div>
           <div id="viewHint" class="viewhint"></div>
         </div>
@@ -54,7 +54,7 @@
   const r=new MayaVizRenderer($("viewport"),$("webgl"),$("canvas"));
   let doc=null,active=null,page=0,activeKey="graph",source="",customSource="",selection=null,initialReceived=false;
   const reduced=matchMedia("(prefers-reduced-motion: reduce)").matches;
-  let st={playing:!reduced,orbit:false,spin:false,angle:0,plane:"xw",speed:1,elapsed:0,progress:0,delta:0};
+  let st={playing:!reduced,orbit:false,spin:false,angle:0,plane:"xw",labels:"auto",speed:1,elapsed:0,progress:0,delta:0};
   let frameDirty=true,presenting=false,lastTime=0,lastDraw=0,inline=false;
   const write=(id,value)=>{$(id).textContent=value;};
   const el=(tag,cls,text)=>{const x=document.createElement(tag);if(cls)x.className=cls;if(text!==undefined)x.textContent=text;return x;};
@@ -90,7 +90,7 @@
     write("sceneType",kind);write("sceneTitle",active.title);write("sceneDescription",active.description);write("origin",active.origin.toUpperCase());
     $("origin").title=active.origin==="example"?"Sample data — not a live system":active.origin==="recorded"?"Marked recorded by source; not verified by this viewer":"User/model provided data — not independently verified";
     $("fourControls").hidden=!(active.type==="vector"&&active.dimensions===4);
-    $("orbit").hidden=!r.spatial;$("zoomIn").hidden=active.type==="timeline";$("zoomOut").hidden=active.type==="timeline";
+    $("labels").hidden=!r.spatial;$("orbit").hidden=!r.spatial;$("zoomIn").hidden=active.type==="timeline";$("zoomOut").hidden=active.type==="timeline";
     $("resetView").hidden=active.type==="timeline";
     write("viewLabel",r.spatial?"Perspective · "+(active.type==="vector"&&active.dimensions===4?"XYZ projection":"XYZ"):"Orthographic");
     write("renderMode",r.spatial?(r.glFailed?"Canvas fallback":"WebGL"):"Canvas");
@@ -209,6 +209,7 @@
   $("nextSlide").addEventListener("click",()=>{if(doc.type==="presentation"&&page<doc.scenes.length-1){page++;loadScene();}});
   $("search").addEventListener("input",renderOutline);
   $("play").addEventListener("click",()=>{st.playing=!st.playing;updatePlay();frameDirty=true;});
+  $("labels").addEventListener("change",e=>{st.labels=e.target.value;frameDirty=true;});
   $("speed").addEventListener("change",e=>{st.speed=Number(e.target.value);});
   $("scrub").addEventListener("input",e=>{st.elapsed=Number(e.target.value)/1000*duration();st.playing=false;updatePlay();frameDirty=true;});
   $("orbit").addEventListener("click",()=>{st.orbit=!st.orbit;setPressed("orbit",st.orbit);frameDirty=true;});
@@ -218,9 +219,15 @@
   $("zoomIn").addEventListener("click",()=>{r.magnify(1.18);frameDirty=true;});$("zoomOut").addEventListener("click",()=>{r.magnify(1/1.18);frameDirty=true;});
   $("resetView").addEventListener("click",()=>{r.resetView();st.angle=0;st.spin=false;$("angle").value=0;write("angleValue","0°");setPressed("spin",false);frameDirty=true;});
   const view=$("viewport");let pointer=null;
-  view.addEventListener("pointerdown",e=>{if(!active||e.target.closest("button")||e.button!==0)return;pointer={id:e.pointerId,x:e.clientX,y:e.clientY,moved:false};view.setPointerCapture(e.pointerId);});
-  view.addEventListener("pointermove",e=>{if(!pointer||e.pointerId!==pointer.id)return;const dx=e.clientX-pointer.x,dy=e.clientY-pointer.y;if(Math.abs(dx)+Math.abs(dy)>2||pointer.moved){pointer.moved=true;r.drag(dx,dy);st.orbit=false;setPressed("orbit",false);frameDirty=true;pointer.x=e.clientX;pointer.y=e.clientY;}});
-  view.addEventListener("pointerup",e=>{if(pointer&&!pointer.moved){const rect=view.getBoundingClientRect();select(r.pick(e.clientX-rect.left,e.clientY-rect.top));}pointer=null;});
+  view.addEventListener("pointerdown",e=>{if(!active||e.target.closest("button,select")||e.button!==0)return;const rect=view.getBoundingClientRect();pointer={id:e.pointerId,x:e.clientX,y:e.clientY,moved:false,item:r.pick(e.clientX-rect.left,e.clientY-rect.top)};view.setPointerCapture(e.pointerId);});
+  view.addEventListener("pointermove",e=>{if(!pointer){
+    if(r.spatial&&e.pointerType==="mouse"){
+      const rect=view.getBoundingClientRect(),item=e.target.closest(".viewtools")?null:r.pick(e.clientX-rect.left,e.clientY-rect.top);
+      if(item!==r.hover){r.hover=item;frameDirty=true;}
+    }return;
+  }if(e.pointerId!==pointer.id)return;const dx=e.clientX-pointer.x,dy=e.clientY-pointer.y;if(Math.abs(dx)+Math.abs(dy)>2||pointer.moved){pointer.moved=true;r.hover=null;r.drag(dx,dy);st.orbit=false;setPressed("orbit",false);frameDirty=true;pointer.x=e.clientX;pointer.y=e.clientY;}});
+  view.addEventListener("pointerup",e=>{if(pointer&&!pointer.moved)select(pointer.item);pointer=null;});
+  view.addEventListener("pointerleave",()=>{r.hover=null;frameDirty=true;});
   view.addEventListener("pointercancel",()=>{pointer=null;});view.addEventListener("wheel",e=>{if(!active||active.type==="timeline"||(inline&&!document.fullscreenElement&&!e.ctrlKey))return;e.preventDefault();r.magnify(Math.exp(-e.deltaY*.001));frameDirty=true;},{passive:false});
   window.addEventListener("keydown",e=>{if(e.key==="Escape"&&!$("sourcePanel").hidden){$("sourcePanel").hidden=true;return;}if(e.key==="Escape"&&presenting){present(false);return;}if(/INPUT|SELECT|TEXTAREA|BUTTON/.test(document.activeElement?.tagName))return;
     if(e.code==="Space"){e.preventDefault();$("play").click();}

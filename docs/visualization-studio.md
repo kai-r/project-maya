@@ -14,6 +14,12 @@ No npm install, CDN, remote fonts, API key or engine restart is needed at runtim
 - Scene library: flow graph, spatial 3D scene, 3D/4D vector space, timeline, layered infrastructure, inference and a presentation.
 - Viewport: click an object (or its outline entry), drag to rotate a spatial camera or pan a 2D graph, zoom, reset, and
   optionally auto-orbit. Play/pause, speed, and scrub controls affect the illustrative flows and timeline playhead.
+- Spatial labels adapt to the projected camera view, available viewport space and node density. **Labels: Auto**
+  prioritizes coverage across infrastructure layers, **More** attempts to place more compact labels, and **Focus**
+  shows only selected and mouse-hovered objects. Labels that would collide are omitted; all nodes, links and animation
+  remain visible and selectable. Selected objects have first priority when in view; full titles remain in the inspector.
+  Cluster titles and selected/hovered vector points use the same placement system. Infrastructure layer names are in
+  the legend. These options affect only the view, not the scene JSON.
 - For 4D data, rotate X–W, Y–W or Z–W by angle or Spin W. The displayed coordinates are an orthogonal projection into
   XYZ; a selected point's five nearest neighbors use **all** input coordinates and Euclidean distance, not the projection.
 - Inspector: object details, links, layers, time ranges, vector coordinates and candidate probabilities. Inference nodes
@@ -138,6 +144,6 @@ python -m unittest serve.test_visualization_browser -v
 ```
 
 Set `MAYA_TEST_CHROMIUM` to an existing Chromium executable if preferred. The browser test uses software WebGL,
-checks streaming fences, inline/source switching, stable inline rendering during later text, isolation, all scene types, selection, numerical projection/distance/softmax, source validation and downloads. The visualizations can be viewed on desktop or mobile; on small screens select an object and use Inspect.
+checks adaptive label bounds, collision avoidance, density modes, camera rotation, selection, streaming fences, inline/source switching, stable inline rendering during later text, isolation, all scene types, selection, numerical projection/distance/softmax, source validation and downloads. The visualizations can be viewed on desktop or mobile; on small screens select an object and use Inspect.
 
 See [LICENSES.md](../LICENSES.md) for the pinned Three.js distribution.

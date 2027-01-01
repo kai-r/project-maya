@@ -210,6 +210,65 @@ class VisualizationBrowser(unittest.TestCase):
                            Math.abs(renderer.neighbors[0].distance-want)<1e-8 && Math.abs(sum-1)<1e-12 &&
                            Math.abs(calc[0].logit-2.55)<1e-10;
                 }"""))
+                # Dense infrastructure similar in size to a real chat-generated scene.
+                dense = {
+                    "version": 1, "type": "infrastructure", "title": "Dense infrastructure",
+                    "layers": [{"id": f"l{i}", "label": f"Layer {i+1}"} for i in range(6)],
+                    "nodes": [{"id": f"n{i}", "label": f"Service component {i+1:02}", "kind": "Worker",
+                               "layer": f"l{layer}"} for i, layer in enumerate(
+                                   [0]*4+[1]*3+[2]*6+[3]*10+[4]*4+[5]*2)],
+                    "links": [{"from": f"n{i}", "to": f"n{i+1}"} for i in range(28)],
+                }
+                page.evaluate(r"s => window.paint('```maya-viz\n'+s+'\n```')", json.dumps(dense))
+                inline.locator("#sceneTitle").get_by_text("Dense infrastructure").wait_for()
+                self.assertEqual(inline.locator("#labels").input_value(), "auto")
+                inline.locator("#labels").select_option("more")
+                self.assertEqual(inline.locator("#labels").input_value(), "more")
+                inline.locator("#labels").select_option("selected")
+                inline.locator("#labels").select_option("auto")
+                if os.environ.get("MAYA_DENSE_SCREENSHOT"):
+                    page.wait_for_timeout(250)
+                    page.locator("#answer").screenshot(path=os.environ["MAYA_DENSE_SCREENSHOT"])
+                # Check the actual layout geometry rather than comparing screenshots.
+                density = frame.locator("#studio").evaluate("""(e,scene) => {
+                    const r=new MayaVizRenderer(document.createElement('div'),document.createElement('canvas'),document.createElement('canvas'));
+                    r.glFailed=true;r.w=768;r.h=420;r.canvas.width=768;r.canvas.height=420;r.camera.aspect=r.w/r.h;
+                    r.set(MayaVizSchema.normalize(scene));
+                    const state={playing:false,elapsed:1,angle:0,plane:'xw',labels:'auto'};
+                    let valid=true;
+                    const render=mode=>{
+                        state.labels=mode;r.draw(state);
+                        const boxes=r.labelBoxes,b=r.labelBounds();
+                        for(let i=0;i<boxes.length;i++){
+                            const a=boxes[i];valid=valid&&a.x>=b.x&&a.y>=b.y&&a.x+a.w<=b.x+b.w+.001&&a.y+a.h<=b.y+b.h+.001;
+                            for(const c of boxes.slice(i+1))valid=valid&&!(a.x<c.x+c.w&&a.x+a.w>c.x&&a.y<c.y+c.h&&a.y+a.h>c.y);
+                            valid=valid&&r.pick(a.x+a.w/2,a.y+a.h/2)===a.entry.item;
+                        }
+                        return boxes.length;
+                    };
+                    const auto=render('auto'),more=render('more');
+                    const allNodeHits=r.hits.filter(h=>h.w===38&&h.h===30).length;
+                    // Camera rotation can change which labels fit, but never overlap.
+                    r.drag(120,70);const rotated=render('auto');r.resetView();
+                    r.setSelection(r.data.nodes[14]);const focus=render('selected');
+                    const selected=r.labelBoxes[0]?.entry.item===r.selection;
+                    r.hover=r.data.nodes[2];render('selected');
+                    const hover=r.labelBoxes.some(b=>b.entry.item===r.hover);
+                    r.set(MayaVizSchema.normalize(MayaVizExamples.vector));
+                    r.setSelection(r.data.points[0]);const vectorFocus=render('selected');
+                    const vectorSelected=r.labelBoxes[0]?.entry.item===r.selection;
+                    return {auto,more,rotated,allNodeHits,focus,selected,hover,vectorFocus,vectorSelected,valid};
+                }""", dense)
+                self.assertTrue(density["valid"], density)
+                self.assertGreater(density["auto"], 0, density)
+                self.assertLess(density["auto"], 29, density)
+                self.assertGreaterEqual(density["more"], density["auto"], density)
+                self.assertGreater(density["rotated"], 0, density)
+                self.assertEqual(density["allNodeHits"], 29, density)
+                self.assertEqual(density["focus"], 1, density)
+                self.assertTrue(density["selected"] and density["hover"], density)
+                self.assertEqual(density["vectorFocus"], 1, density)
+                self.assertTrue(density["vectorSelected"], density)
                 # Sandbox cannot read the parent or perform network fetches.
                 self.assertTrue(frame.locator("#studio").evaluate("e => {try { parent.document.body; return false; } catch (_) { return true; }}"))
                 self.assertTrue(frame.locator("#studio").evaluate("async e => {try { await fetch('/web/viz-schema.js'); return false; } catch (_) { return true; }}"))

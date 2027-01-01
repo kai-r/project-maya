@@ -54,3 +54,8 @@
   .embedded .four input { flex:1; }
   .embedded .scene-title h1 { font-size:14px; }
 }
+
+/* Label controls use the viewport palette, like the adjacent camera controls. */
+.viewtools{flex-wrap:wrap;justify-content:flex-end;max-width:calc(100% - 20px)}
+.viewtools select{padding:4px 5px;background:#242429eb;border-color:#45454f;color:#ececf1;font-size:11px;cursor:pointer}
+@media(max-width:760px){.viewtools select{font-size:10px;padding:3px 4px}}
