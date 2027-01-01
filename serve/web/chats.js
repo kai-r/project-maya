@@ -4,6 +4,7 @@
 import {SPRITE, api, coarse, ctxfmt, db, download, fmt, headers, store, uid} from "./lib.js";
 import {P, PENALTIES, S, confirmDialog, defaultSystem, emit, levelFor, modelId, prefsKey, promptDialog, toast} from "./state.js";
 import {mcpOn} from "./server.js";
+import {visualizationSystem} from "./viz-prompt.js";
 
 // ------------------------------------------------------------------ the chats' list
 let dbBroken = false;                 // IndexedDB unavailable (some private windows): localStorage, without pictures
@@ -236,7 +237,8 @@ export function userText(m) {
 // `light`: pictures as placeholders (the context meter's count needs only where they are)
 export function apiMessages(chat, msgs = chat.messages, light = false) {
   const out = [];
-  if (chat.system && chat.system.trim()) out.push({role: "system", content: chat.system.trim()});
+  const system = visualizationSystem(chat.system);
+  if (system) out.push({role: "system", content: system});
   for (const m of msgs) {
     if (m.role === "user") {
       const imgs = (m.images || []).filter((i) => i.url);
@@ -292,7 +294,7 @@ function draftChat() {
                     files: S.attachments.filter((a) => a.kind === "file")}];
 }
 export function estimateTokens(msgs, c = S.current) {   // an older server without /api/tokens: about 3.5 characters a token
-  let chars = (c.system || "").length;
+  let chars = visualizationSystem(c.system).length;
   for (const m of msgs) chars += m.role === "user" ? userText(m).length : (m.text || "").length;
   return Math.round(chars / 3.5) + 8 * msgs.length;
 }

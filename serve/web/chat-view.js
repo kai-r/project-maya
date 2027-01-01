@@ -8,6 +8,8 @@ import {mcpOn} from "./server.js";
 import {addFiles, cancelEdit, chatView, ctxMeter, editMessage, focusInput, levelLeftAtDefault, newChat, painters,
         regenerate, removeAttachment, scrollDown, send, setThinking, stopAnswer, thinkingOf, updateCtxMeter} from "./chats.js";
 import {markdown, onCodeClick, patchHtml, streamingMarkdown} from "./md.js";
+import {vizPreferences} from "./viz-preferences.js";
+import {disposeInlineVisualizations} from "./viz.js";
 import {ChatMenuItems, openSettings, setSide, showView, status, usd} from "./sidebar.js";
 import {MS, loadModels} from "./models.js";
 import {CODING_IDEAS, THREE_SCENE_PROMPT} from "./turbo-core.js";
@@ -182,7 +184,7 @@ class Answer extends Component {
     };
   }
   componentDidMount() { painters.set(this.props.m, this.paint); this.update(this.props, true); }
-  componentWillUnmount() { this.info(false); if (painters.get(this.props.m) === this.paint) painters.delete(this.props.m); }
+  componentWillUnmount() { disposeInlineVisualizations(this.body); this.info(false); if (painters.get(this.props.m) === this.paint) painters.delete(this.props.m); }
   shouldComponentUpdate(np) {
     if (np.m !== this.props.m) return true;
     this.update(np, false);
@@ -198,7 +200,7 @@ class Answer extends Component {
     if (!this.base) return;
     const streaming = !!S.busy && S.busy.msg === m;
     const sig = [m.text.length, (m.reasoning || "").length, (m.tools || []).map((t) => `${t.state}${t.open ? 1 : 0}${t.result != null ? 1 : 0}`).join(),
-                 m.error, m.meta, m.stopped, streaming, last, !!S.busy, P.show].join("|");
+                 m.error, m.meta, m.stopped, streaming, last, !!S.busy, P.show, vizPreferences().enabled, vizPreferences().autoRender].join("|");
     if (!force && sig === this.sig) return;
     this.sig = sig;
     const det = this.det;
@@ -223,9 +225,11 @@ class Answer extends Component {
     }
     const body = this.body;
     if (m.error) {
+      disposeInlineVisualizations(body);
       body.innerHTML = `<div class="msg-error"></div>`;
       body.firstChild.textContent = m.error;
     } else if (!m.text && streaming && !(m.tools && m.tools.length)) {
+      disposeInlineVisualizations(body);
       body.innerHTML = m.reasoning ? "" : `<p class="answer__wait"><span class="dot-pulse"></span></p>`;
     } else {
       patchHtml(body, answerHtml(m, streaming));

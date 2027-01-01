@@ -30,6 +30,9 @@ export const THREE_SCENE_PROMPT = "Write one complete index.html: a fullscreen t
 
 // the ideas a new chat offers while Turbo is on: coding, all of them
 export const CODING_IDEAS = [
+  {icon: "box", label: "Build a Maya visualization",
+   q: 'Create a declarative Maya visualization. Reply with exactly one fenced maya-viz block containing JSON, no HTML or JavaScript. Schema version 1: {"version":1,"type":"infrastructure","title":"Local AI","origin":"example","description":"Illustrative system","layers":[{"id":"compute","label":"Compute","color":"#76a5ff"}],"nodes":[{"id":"cpu","label":"CPU","kind":"Compute","layer":"compute","position":[-2,0,0],"color":"#76a5ff"},{"id":"gpu","label":"GPU","kind":"Compute","layer":"compute","position":[2,0,0],"color":"#37d7c5"}],"links":[{"from":"cpu","to":"gpu","label":"data","color":"#37d7c5"}]}. Choose graph (2D node positions), scene (3D positions), infrastructure (nodes assigned to layers), inference (3D nodes, optional candidates with label and probability from 0 to 1), vector (dimensions 3 or 4, clusters with id/label/color, points with id/cluster/position), timeline (unit and events with id/label/time/duration/lane/color), or presentation (scenes array of complete non-presentation documents). Use real values only if supplied; otherwise mark origin example. Keep node labels legible and positions spaced. Use unique identifiers and valid #RRGGBB colors. Subject: '},
+
   {icon: "code", label: "Write a Python function",
    q: "Write a Python function that merges overlapping intervals in a list of (start, end) pairs, with a few tests."},
   {icon: "box", label: "A three.js scene in one HTML file",
