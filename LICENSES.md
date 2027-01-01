@@ -52,6 +52,12 @@ Unless a path is listed in the Apache-2.0, third-party, or model-weight sections
 - `maya_app/web/fonts/OFL.txt`: Outfit font, SIL Open Font License 1.1.
 - `maya_app/web/preact.js`: Preact (MIT License) and htm (Apache License 2.0), bundled with their notices.
 
+- `maya_app/web/three-vendor.min.js`: pinned Three.js r160 classic-script browser build (MIT;
+  see [LICENSE.three.txt](maya_app/web/LICENSE.three.txt)). Source: [mrdoob/three.js](https://github.com/mrdoob/three.js).
+  Carried over byte-for-byte from the visualization feature branch; SHA-256
+  `173af852cdacc279928e7290bbe9cd43e99c3932265a5176aa6e89a374578a11`.
+  Loaded on demand inside an isolated visualization frame; no network dependency.
+
 ### third_party/
 
 Each directory under `third_party/` is covered by its own licence notice.

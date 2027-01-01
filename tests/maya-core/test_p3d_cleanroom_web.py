@@ -58,6 +58,16 @@ REWRITTEN_CODE_FILES = (
     "models.js",
     "settings.js",
     "app.js",
+    "viz.js",
+    "viz-preferences.js",
+    "viz-prompt.js",
+    "viz-schema.js",
+    "viz-examples.js",
+    "viz-charts.js",
+    "viz-gif.js",
+    "viz-renderers.js",
+    "viz-studio.js",
+    "viz-studio.css",
 )
 
 
@@ -232,6 +242,7 @@ class TestPhase3DCleanroomWebAssets(unittest.TestCase):
         checks = r"""
 import assert from "node:assert/strict";
 import { renderMarkdownHtml as render } from "./md.js";
+import { setVizPreference } from "./viz-preferences.js";
 const file = render("```my notes.py\nprint('<img>')\n```");
 assert.ok(file.includes("my notes.py"));
 assert.ok(file.includes("&lt;img&gt;"));
@@ -242,11 +253,17 @@ assert.ok(table.includes("<th>A</th>"));
 assert.ok(table.includes("<td>2</td>"));
 assert.ok(!render("[test](javascript:alert)").includes("href="));
 assert.ok(render("[test](https://example.org/?a=1&b=2)").includes("?a=1&amp;b=2"));
+const fence = "```maya-viz\n{}\n";
+setVizPreference("enabled", true);
+assert.ok(!render(fence).includes("data-viz-source"));
+assert.ok(render(fence + "```").includes("data-viz-source"));
+setVizPreference("enabled", false);
+assert.ok(!render(fence + "```").includes("data-viz-source"));
 """
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             (root / "package.json").write_text('{"type":"module"}', encoding="utf-8")
-            for name in ("md.js", "lib.js", "state.js", "preact.js", "i18n.js"):
+            for name in ("md.js", "lib.js", "state.js", "preact.js", "i18n.js", "viz.js", "viz-preferences.js"):
                 shutil.copyfile(WEB_DIR / name, root / name)
             proc = subprocess.run(
                 ["node", "--input-type=module"], input=checks, cwd=root,
@@ -452,6 +469,10 @@ class TestPhase3DLiveWebAndMayaStreamRoutes(unittest.TestCase):
                 ("/", "text/html", b"MayaEngine"),
                 ("/web/app.js", "javascript", b"SPDX-License-Identifier: MIT"),
                 ("/web/tokens.css", "text/css", b"--st-accent:#8b7cff"),
+                ("/web/viz.js", "javascript", b"createVisualizationFrame"),
+                ("/web/viz-schema.js", "javascript", b"MayaVizSchema"),
+                ("/web/viz-studio.css", "text/css", b"#studio"),
+                ("/web/three-vendor.min.js", "javascript", b"Three.js Authors"),
                 ("/web/manifest.webmanifest", "application/manifest+json", b'"MayaEngine"'),
                 ("/fonts/outfit-latin-wght.woff2", "font/woff2", b"wOF2"),
             ):

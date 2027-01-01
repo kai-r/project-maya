@@ -12,6 +12,8 @@ import {mcpOn} from "./server.js";
 import {addFiles, cancelEdit, chatView, ctxMeter, editMessage, focusInput, levelLeftAtDefault, newChat, painters,
         regenerate, removeAttachment, scrollDown, send, setThinking, stopAnswer, thinkingOf, updateCtxMeter} from "./chats.js";
 import {markdown, onCodeClick, patchHtml, streamingMarkdown} from "./md.js";
+import {vizPreferences} from "./viz-preferences.js";
+import {disposeInlineVisualizations} from "./viz.js";
 import {ChatMenuItems, openSettings, setSide, showView, status, usd} from "./sidebar.js";
 import {MS, loadModels} from "./models.js";
 import {Gauge, Icon, Menu, MenuItem, MenuSep, ModelLogo, useDismiss} from "./ui.js";
@@ -252,7 +254,7 @@ class Answer extends Component {
     };
   }
   componentDidMount() { painters.set(this.props.m, this.paint); this.update(this.props, true); }
-  componentWillUnmount() { this.info(false); if (painters.get(this.props.m) === this.paint) painters.delete(this.props.m); }
+  componentWillUnmount() { disposeInlineVisualizations(this.body); this.info(false); if (painters.get(this.props.m) === this.paint) painters.delete(this.props.m); }
   shouldComponentUpdate(np) {
     if (np.m !== this.props.m || np.m.streaming !== this.streaming || np.m.notice !== this.notice) return true;
     this.update(np, false);
@@ -269,7 +271,7 @@ class Answer extends Component {
     const streaming = !!S.busy && S.busy.msg === m;
     const bodySig = [m.text.length, (m.reasoning || "").length,
                      (m.tools || []).map((t) => `${t.state}${t.open ? 1 : 0}${t.result != null ? 1 : 0}`).join(),
-                     m.error, streaming, P.show].join("|");
+                     m.error, streaming, P.show, vizPreferences().enabled, vizPreferences().autoRender].join("|");
     const liveText = liveSpeedText(m, S.metrics, streaming);
     const metaSig = [liveText, m.decodeTokS, m.decodeEstimated, m.meta, m.timings && m.timings.predicted_per_second, m.stopped, streaming, last, !!S.busy, !!m.text].join("|");
     if (force || bodySig !== this.bodySig) {
@@ -296,9 +298,11 @@ class Answer extends Component {
       }
       const body = this.body;
       if (m.error) {
+        disposeInlineVisualizations(body);
         body.innerHTML = `<div class="msg-error"></div>`;
         body.firstChild.textContent = m.error;
       } else if (!m.text && streaming && !(m.tools && m.tools.length)) {
+        disposeInlineVisualizations(body);
         body.innerHTML = m.reasoning ? "" : `<p class="answer__wait"><span class="dot-pulse"></span></p>`;
       } else {
         patchHtml(body, answerHtml(m, streaming));

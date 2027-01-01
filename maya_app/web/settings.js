@@ -22,6 +22,8 @@ import {GLM_KV_BYTES, nemochonkLiveKv, QWEN4MOE_KV_BYTES, confirmContext, confir
         budgetError, loadThinkBudget, nemochonkOnCpu, qwen4moeOnCpu, saveThinkBudget, loadTime, loadUpdate, saveShared, startUpdate, syncShared} from "./server.js";
 import {ablateOf, chatInstructions, clearBrowser, estimateTokens, setAblate, updateCtxMeter} from "./chats.js";
 import {codeBlock, onCodeClick} from "./md.js";
+import {vizPreferences, setVizPreference} from "./viz-preferences.js";
+import {openVisualization} from "./viz.js";
 import {openModelSheet} from "./models.js";
 import {CtxSlider, Icon, Kbd, ModelLogo, Seg, Switch, trapTab} from "./ui.js";
 
@@ -66,6 +68,8 @@ const QWEN4MOE_SPEC = {"mtp+lookup": DRAFT_SPEC["mtp+lookup"].replace("draft blo
 
 // ------------------------------------------------------------------ General
 function General() {
+  const viz = vizPreferences();
+  const setViz = (key,v) => {setVizPreference(key,v);if(S.current)updateCtxMeter();emit();};
   const keys = [["Send", "Enter"], ["New line", "Shift Enter"], ["New chat", `${MOD} Shift O`], ["Search chats", `${MOD} K`],
                 ["Stop the answer", "Esc"], ["Settings", `${MOD} ,`], ["Show or hide the sidebar", `${MOD} Shift S`]];
   return html`<${Head} title=${uiText("Appearance")}/>
@@ -83,6 +87,16 @@ function General() {
         options=${[{id: "default", label: "Default"}, {id: "violet", label: "Violet"}]}/><//>
     <${Row} label=${uiText("Show thinking as it's written")} sub=${uiText("It folds away into “Thought for …” once the answer starts.")}>
       <${Switch} label=${uiText("Show thinking as it's written")} on=${P.show} onChange=${(v) => savePrefs({show: v})}/><//><//>
+    <${Group} cap=${uiText("Visualizations")}>
+      <${Row} label=${uiText("Enable visualizations")} sub=${uiText("Allow supported diagrams in chat and tell the model which format to use.")}>
+        <${Switch} label=${uiText("Enable visualizations")} on=${viz.enabled} onChange=${v=>setViz("enabled",v)}/><//>
+      <${Row} label=${uiText("Render automatically")} sub=${uiText("Otherwise use Visualize on a completed code block.")}>
+        <${Switch} label=${uiText("Render automatically")} on=${viz.autoRender} disabled=${!viz.enabled} onChange=${v=>setViz("autoRender",v)}/><//>
+      <${Row} label=${uiText("Play animations automatically")} sub=${uiText("Otherwise scenes open paused.")}>
+        <${Switch} label=${uiText("Play animations automatically")} on=${viz.autoplay} disabled=${!viz.enabled} onChange=${v=>setViz("autoplay",v)}/><//>
+      <${Row} label=${uiText("Viz Examples")} sub=${uiText("Explore built-in visualizations and try their example prompts.")}>
+        <button type="button" class="btn btn--secondary btn--sm" disabled=${!viz.enabled} onClick=${()=>{S.settings=null;openVisualization();}}>${uiText("Open examples")}</button><//>
+    <//>
     ${isPhone() ? null   /* (a phone: Enter is a new line and there are no shortcuts to list) */
       : html`<${Group} cap=${uiText("Keyboard shortcuts")} cls="set-group--keys">
       ${keys.map(([w, k]) => html`<span class="keys__row"><span>${uiText(w)}</span><${Kbd} k=${k}/></span>`)}<//>`}`;

@@ -125,5 +125,14 @@ All relative requests target the serving origin of the web UI. When an API key i
 - All user-supplied Markdown and model output are HTML-escaped prior to formatting; raw HTML tags in assistant or user text are never injected unsanitized.
 - Links in rendered Markdown only permit `http:`, `https:`, and `mailto:` schemes.
 - Every rewritten `.js`, `.css`, and `.html` file under `maya_app/web/` carries `SPDX-License-Identifier: MIT` and `Spec: docs/maya-core/spec/web-ui.md` in its header.
-- Third-party and binary assets (`preact.js`, `LICENSE.lucide.txt`, `fonts/OFL.txt`, `fonts/*.woff2`, `icon-*.png`, `logo-*.svg`, `sprite.svg`) retain their upstream licenses and declare `Spec: docs/maya-core/spec/web-ui.md` via header comment or `.spec` sidecar.
+- Third-party and binary assets (`preact.js`, `LICENSE.lucide.txt`, `fonts/OFL.txt`, `fonts/*.woff2`, `icon-*.png`, `logo-*.svg`, `sprite.svg`) retain their upstream licenses and declare `Spec: docs/maya-core/spec/web-ui.md` via header comment or `.spec` sidecar. The pinned Three.js browser build and its licence notice use sidecars.
 - Zero legacy wire paths, zero legacy browser storage prefixes, and zero banned wording appear anywhere in `maya_app/web/`.
+
+
+## 6. Native visualization (optional)
+
+- Closed `maya-viz` JSON fences may open a local visualization; unfinished fences remain escaped source. Browser-local preferences independently control visualization availability, automatic rendering and animation playback.
+- The web chat appends compact schema guidance to the outgoing system message only when visualization is enabled. It preserves saved instructions and the existing chat, server API and engine contracts.
+- Schema v1 accepts bounded declarative scene data, including graphs, spatial/vector scenes, infrastructure, inference, timelines, numerical charts and presentations. It does not accept executable scripts, URL-based data sources or arbitrary HTML.
+- The host loads an opaque sandboxed iframe with fixed, packaged scripts and styles only; the frame disallows network connections and validates scene JSON. The parent CSP, authenticated routes and release verification remain unchanged. All renderer scripts, styles and licence notices must be present in the explicit `REQUIRED_WEB_RESOURCES` inventory.
+- Settings opens the example library; the chat workspace opens only its current scene. Example prompt insertion preserves unsent drafts and never submits automatically. PNG, JSON and GIF export are local, user-initiated operations. The GIF animation speed and fixed orbit rotation are independent.
