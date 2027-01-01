@@ -1,9 +1,13 @@
 # Maya Visualization Studio
 
 A separate, local visualization and presentation engine. It does not replace the existing Markdown/HTML preview or Mermaid.
-Open **Visualizations** in Maya's sidebar, select an example, or ask a model for a `maya-viz` fenced JSON scene. A
-**Visualize** button appears only after the closing fence. The renderer is loaded on demand. No npm install, CDN,
-remote fonts, API key or engine restart is needed at runtime.
+Open **Visualizations** in Maya's sidebar, select an example, or ask the chat model to visualize a process.
+The web chat provides the model with a compact `maya-viz` schema in its system message (appended to existing chat instructions).
+A closed `maya-viz` JSON fence automatically renders inline; incomplete fences remain code while streaming.
+**Source** toggles the original JSON, **Studio** opens the full editor, and the inline view has PNG export, inspection and full screen.
+The renderer is mounted only near the visible conversation, and unloaded when scrolled away; reopening a distant scene starts its camera and playback at defaults.
+Scroll normally through chat; use Ctrl + scroll or the zoom buttons to zoom an inline scene.
+No npm install, CDN, remote fonts, API key or engine restart is needed at runtime. External API clients are unchanged.
 
 ## Workspace
 
@@ -40,7 +44,7 @@ For animation, a link describes illustrative traffic; it does not prove traffic 
 
 Use `nodes` (1–96) and optional `links` (0–240). Each node has unique `id` and `label`, optional `kind`,
 `description`, `color` (#RRGGBB), `value` (text), and `position` ([x,y] for graph, [x,y,z] otherwise).
-Omit positions to use the default layout. Links have `from` and `to` referencing existing node IDs,
+Omit positions to use the default layout (automatic flow ranks with wrapped rows for 2D graphs). Links have `from` and `to` referencing existing node IDs,
 optional `label`, `color` and `weight` (0.1–5). Add `layers` with unique `id`, `label`, optional `color` for infrastructure;
 each node's `layer` refers to one of those IDs. Layer order is top to bottom, and layer assignment determines node Y.
 
@@ -121,7 +125,7 @@ is 600,000 characters. This differs from the pre-existing arbitrary HTML preview
 executes code, loads a URL, or obtains credentials. Heavy assets are loaded only when the Studio is opened and
 WebGL resources for a scene are disposed when switching scenes.
 
-The renderer does not change the API server, model engine, weights, existing prompts, HTML preview or Mermaid renderer.
+The renderer does not change the API server, model engine, weights, HTML preview or Mermaid renderer. The UI adds schema guidance to the outgoing chat system message (and includes it in context estimation); it does not change saved custom instructions.
 For live Qdrant/probability traces, add a separate authenticated server-side adapter that emits bounded scene snapshots,
 and keep the renderer isolated. No live data is fabricated by the examples.
 
@@ -134,7 +138,6 @@ python -m unittest serve.test_visualization_browser -v
 ```
 
 Set `MAYA_TEST_CHROMIUM` to an existing Chromium executable if preferred. The browser test uses software WebGL,
-checks streaming fences, isolation, all scene types, selection, numerical projection/distance/softmax, source validation
-and downloads. The visualizations can be viewed on desktop or mobile; on small screens select an object and use Inspect.
+checks streaming fences, inline/source switching, stable inline rendering during later text, isolation, all scene types, selection, numerical projection/distance/softmax, source validation and downloads. The visualizations can be viewed on desktop or mobile; on small screens select an object and use Inspect.
 
 See [LICENSES.md](../LICENSES.md) for the pinned Three.js distribution.

@@ -19,14 +19,16 @@ except ImportError:
 WEB = Path(__file__).resolve().parent / "web"
 HARNESS = """<!doctype html><html data-theme="dark"><meta charset="utf-8">
 <link rel="stylesheet" href="web/tokens.css"><link rel="stylesheet" href="web/components.css">
-<style>body{margin:0}#host{height:90vh}.viz-host{height:100%}</style>
+<style>body{margin:0}#answer{max-width:768px;margin:auto}#host{height:90vh}.viz-host{height:100%}</style>
 <div id="answer"></div><div id="host"></div><script type="module">
 import {markdown, patchHtml, onCodeClick} from "./web/md.js";
 import {createVisualizationFrame} from "./web/viz.js";
 import {S} from "./web/state.js";
+import {visualizationSystem} from "./web/viz-prompt.js";
+window.vizPrompt = visualizationSystem;
 const answer=document.querySelector("#answer"), host=document.querySelector("#host");
 window.paint=text=>patchHtml(answer,markdown(text));
-answer.addEventListener("click",e=>{onCodeClick(e);if(S.dialog?.node)host.replaceChildren(S.dialog.node);});
+answer.addEventListener("click",e=>{onCodeClick(e);if(e.target.closest("[data-viz-open]")&&S.dialog?.node)host.replaceChildren(S.dialog.node);});
 window.studio=source=>host.replaceChildren(createVisualizationFrame(source).node);
 </script></html>"""
 
@@ -78,14 +80,47 @@ class VisualizationBrowser(unittest.TestCase):
                 page.evaluate("s => window.paint('```maya-viz\\n'+s+'\\n```')", source)
                 self.assertEqual(page.locator("[data-viz-open]").count(), 1)
                 self.assertEqual(page.locator("[data-mermaid-action]").count(), 0)
-                self.assertEqual(page.locator("iframe").count(), 0)
+                inline = page.frame_locator("#answer .viz-host__frame")
+                inline.locator("#sceneTitle").get_by_text("Imported graph").wait_for()
+                self.assertTrue(inline.locator("#studio").evaluate("e=>e.classList.contains('embedded')"))
+                self.assertTrue(inline.locator("#fullscreenBtn").is_visible())
+                self.assertEqual(page.locator("#answer pre").is_visible(), False)
+                self.assertEqual(page.locator("#answer .viz-host__frame").get_attribute("sandbox"), "allow-scripts allow-downloads")
+                page.evaluate("window.frameBefore=document.querySelector('#answer iframe')")
+                page.evaluate("s => window.paint('```maya-viz\\n'+s+'\\n```\\n\\nMore text')", source)
+                self.assertTrue(page.evaluate("window.frameBefore===document.querySelector('#answer iframe')"))
+                inline.locator("#inspectBtn").click()
+                self.assertTrue(inline.locator("#inspector").is_visible())
+                inline.locator("#inspectClose").click()
+                page.locator("[data-viz-source]").click()
+                self.assertTrue(page.locator("#answer pre").is_visible())
+                self.assertEqual(page.locator("#answer iframe").count(), 0)
+                page.locator("[data-viz-source]").click()
+                inline.locator("#sceneTitle").get_by_text("Imported graph").wait_for()
+                # Leaving the viewport releases the iframe/WebGL resources; returning restores the original source.
+                page.evaluate("document.activeElement.blur(); document.querySelector('#host').style.height='2000px'")
+                page.evaluate("window.scrollTo(0, document.documentElement.scrollHeight)")
+                page.wait_for_function("document.querySelector('[data-viz-slot]').getBoundingClientRect().bottom < -160")
+                page.locator("#answer iframe").wait_for(state="detached")
+                page.evaluate("document.querySelector('#host').style.height=''; window.scrollTo(0,0)")
+                inline.locator("#sceneTitle").get_by_text("Imported graph").wait_for()
+                self.assertIn("Existing instructions", page.evaluate("window.vizPrompt('Existing instructions')"))
+                self.assertIn("maya-viz", page.evaluate("window.vizPrompt('')"))
+                if os.environ.get("MAYA_INLINE_SCREENSHOT"):
+                    page.screenshot(path=os.environ["MAYA_INLINE_SCREENSHOT"])
                 page.locator("[data-viz-open]").click()
-                frame = page.frame_locator(".viz-host__frame")
+                frame = page.frame_locator("#host .viz-host__frame")
                 frame.locator("#sceneTitle").get_by_text("Imported graph").wait_for()
-                self.assertEqual(page.locator(".viz-host__frame").get_attribute("sandbox"), "allow-scripts allow-downloads")
+                self.assertEqual(page.locator("#host .viz-host__frame").get_attribute("sandbox"), "allow-scripts allow-downloads")
                 self.assertEqual(frame.locator("#outline script").count(), 0)
                 frame.locator(".outline-item").first.click()
                 self.assertIn("<script>", frame.locator("#inspector h3").inner_text())
+                # Invalid model-generated JSON must not silently display a built-in example.
+                page.evaluate("window.paint('```maya-viz\\n{bad}\\n```')")
+                inline.locator("#sourceError").get_by_text("Invalid JSON", exact=False).wait_for()
+                self.assertEqual(inline.locator("#sceneTitle").inner_text(), "Invalid scene")
+                page.evaluate("window.paint('No visualization')")
+                self.assertEqual(page.locator("#answer iframe").count(), 0)
                 # Every renderer loads, with real 4D rotation and nearest-neighbor inspection.
                 for name, title in [
                     ("Flow graph", "Knowledge retrieval pipeline"),
@@ -143,6 +178,19 @@ class VisualizationBrowser(unittest.TestCase):
                     const want=vector.points.slice(1).map(q=>Math.hypot(...q.position.map((v,i)=>v-p.position[i]))).sort((a,b)=>a-b)[0];
                     const calc=MayaVizSchema.calculate(MayaVizSchema.normalize(MayaVizExamples.inference).nodes.at(-1).calculation);
                     const sum=calc.reduce((a,b)=>a+b.probability,0);
+                    const flow=MayaVizSchema.normalize({version:1,type:'graph',title:'Flow',
+                        nodes:Array.from({length:15},(_,i)=>({id:'n'+i,label:'Task '+i})),
+                        links:Array.from({length:14},(_,i)=>({from:'n'+i,to:'n'+(i+1)}))});
+                    const flowPos=renderer.graphPositions(flow);
+                    if(new Set(flowPos.map(p=>p.join(','))).size!==15||new Set(flowPos.map(p=>p[1])).size<3)return false;
+                    const pipeline=MayaVizSchema.normalize({version:1,type:'inference',title:'Long pipeline',
+                        nodes:Array.from({length:12},(_,i)=>({id:'n'+i,label:'Layer '+i,position:[0,0,i*2]}))});
+                    renderer.w=760;renderer.h=340;renderer.camera.aspect=760/340;
+                    renderer.set(pipeline);renderer.cameraUpdate();
+                    const projected=[...renderer.pos.values()].map(p=>renderer.project(p));
+                    const span=Math.max(...projected.map(p=>p.x))-Math.min(...projected.map(p=>p.x));
+                    if(span<380||projected.some(p=>p.x<0||p.x>760||p.y<0||p.y>340))return false;
+                    renderer.set(vector);renderer.updateVector(90,'xw');renderer.setSelection(p);
                     return Math.abs(renderer.positions[0]+p.position[3])<1e-5 &&
                            Math.abs(renderer.neighbors[0].distance-want)<1e-8 && Math.abs(sum-1)<1e-12 &&
                            Math.abs(calc[0].logit-2.55)<1e-10;

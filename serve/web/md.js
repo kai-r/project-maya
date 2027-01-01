@@ -2,7 +2,7 @@
 // syntax highlighter (no library), and the code blocks' buttons.  Streaming answers are patched in place (patchHtml).
 import {SPRITE, esc, download} from "./lib.js";
 import {copyText, openDialog} from "./state.js";
-import {openVisualization} from "./viz.js";
+import {openVisualization, mountInlineVisualizations, disposeInlineVisualizations, toggleInlineSource} from "./viz.js";
 
 const ico = (name) => `<svg class="st-icon st-icon--sm" aria-hidden="true"><use href="${SPRITE}#i-${name}"/></svg>`;
 
@@ -96,12 +96,13 @@ export function codeBlock(lang, code, complete = true) {
   const btn = (attr, name, title) =>
     `<button type="button" class="code__btn" ${attr} aria-label="${title}" title="${title}">${ico(name)}</button>`;
   const viz = complete && l.toLowerCase() === "maya-viz";
-  const vizAction = viz ? `<button type="button" class="code__btn code__btn--label" data-viz-open aria-label="Open Visualization Studio" title="Open Visualization Studio">${ico("box")}<span>Visualize</span></button>` : "";
+  const vizAction = viz ? `<button type="button" class="code__btn code__btn--label" data-viz-source aria-label="Toggle visualization source" aria-pressed="false">${ico("box")}<span>Source</span></button><button type="button" class="code__btn code__btn--label" data-viz-open aria-label="Open full Visualization Studio" title="Open full Visualization Studio"><span>Studio</span></button>` : "";
   const actions = vizAction + (complete && isHtmlCode(l, code) ? btn("data-code-preview", "eye", "Preview this page") : "") +
     btn("data-code-wrap", "wrap", "Wrap long lines") + btn("data-code-download", "download", "Download as a file") +
     `<button type="button" class="code__btn code__btn--label" data-code-copy aria-label="Copy the code">${ico("copy")}<span>Copy</span></button>`;
-  return `<div class="code" data-lang="${esc(l)}"><div class="code__head"><span class="code__lang">${esc(l || "code")}</span>` +
-    `<span class="code__actions">${actions}</span></div><pre><code>${highlight(code, l)}</code></pre></div>`;
+  return `<div class="code${viz ? " code--viz" : ""}" data-lang="${esc(l)}"><div class="code__head"><span class="code__lang">${esc(viz ? "Visualization" : l || "code")}</span>` +
+    `<span class="code__actions">${actions}</span></div><pre${viz ? " hidden" : ""}><code>${highlight(code, l)}</code></pre>` +
+    (viz ? '<div data-viz-slot class="viz-inline-slot"></div>' : "") + "</div>";
 }
 // a list, nested by indentation: [{indent, ordered, start, text}]
 function renderList(items) {
@@ -205,10 +206,14 @@ export function patchHtml(el, html) {
     else if (a.nodeType === 3 && b.nodeType === 3) { if (a.data !== b.data) a.data = b.data; }
     else if (a.nodeType === 1 && b.nodeType === 1 && a.isEqualNode(b)) { /* the same */ }
     else if (a.nodeType === 1 && b.nodeType === 1 && a.matches(".code") && b.matches(".code") &&
-             a.dataset.lang === b.dataset.lang) patchCode(a, b);
-    else el.replaceChild(b, a);
+             a.dataset.lang === b.dataset.lang &&
+             a.classList.contains("code--viz") === b.classList.contains("code--viz") && !b.classList.contains("code--viz")) patchCode(a, b);
+    else if (a.nodeType === 1 && b.nodeType === 1 && a.matches(".code--viz") && b.matches(".code--viz") &&
+             a.querySelector("pre").textContent === b.querySelector("pre").textContent) { /* preserve live scene and source toggle */ }
+    else { disposeInlineVisualizations(a); el.replaceChild(b, a); }
   });
-  for (let i = cur.length - 1; i >= next.length; i--) cur[i].remove();
+  for (let i = cur.length - 1; i >= next.length; i--) { disposeInlineVisualizations(cur[i]); cur[i].remove(); }
+  mountInlineVisualizations(el);
 }
 // a code block that grew: the new code into the block, which stays scrolled to its end while it is written (unless its
 // reader scrolled it up); the buttons swapped only when their set changes (Preview, once the block is complete)
@@ -223,10 +228,12 @@ function patchCode(a, b) {
 
 // ------------------------------------------------------------------ the code blocks' buttons (answers and Settings' examples)
 export function onCodeClick(e) {
-  const b = e.target.closest("[data-code-copy], [data-code-wrap], [data-code-download], [data-code-preview], [data-viz-open]");
+  const b = e.target.closest("[data-code-copy], [data-code-wrap], [data-code-download], [data-code-preview], [data-viz-open], [data-viz-source]");
   if (!b) return;
   const block = b.closest(".code"), code = block.querySelector("pre").textContent, lang = block.dataset.lang || "";
-  if (b.hasAttribute("data-viz-open")) {
+  if (b.hasAttribute("data-viz-source")) {
+    toggleInlineSource(block);
+  } else if (b.hasAttribute("data-viz-open")) {
     openVisualization(code);
   } else if (b.hasAttribute("data-code-copy")) {
     copyText(code, true);

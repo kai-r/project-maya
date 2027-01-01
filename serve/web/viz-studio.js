@@ -24,7 +24,7 @@
       <main class="main">
         <div class="scene-title">
           <div><div id="sceneType" class="section-label"></div><h1 id="sceneTitle"></h1><p id="sceneDescription"></p></div>
-          <div class="scene-nav" id="slides" hidden><button id="prevSlide" title="Previous scene" aria-label="Previous scene">‹</button><span id="slideCount"></span><button id="nextSlide" title="Next scene" aria-label="Next scene">›</button></div>
+          <div class="scene-nav" id="slides" hidden><button id="prevSlide" title="Previous scene" aria-label="Previous scene">‹</button><span id="slideCount"></span><button id="nextSlide" title="Next scene" aria-label="Next scene">›</button></div><div id="inlineActions" class="inline-actions" hidden></div>
         </div>
         <div id="viewport" class="viewport" tabindex="0" aria-label="Interactive scene. Drag to rotate or pan, scroll to zoom. Select an object using the scene outline.">
           <canvas id="webgl" aria-hidden="true"></canvas><canvas id="canvas" aria-label="Scene visualization"></canvas>
@@ -55,7 +55,7 @@
   let doc=null,active=null,page=0,activeKey="graph",source="",customSource="",selection=null,initialReceived=false;
   const reduced=matchMedia("(prefers-reduced-motion: reduce)").matches;
   let st={playing:!reduced,orbit:false,spin:false,angle:0,plane:"xw",speed:1,elapsed:0,progress:0,delta:0};
-  let frameDirty=true,presenting=false,lastTime=0,lastDraw=0;
+  let frameDirty=true,presenting=false,lastTime=0,lastDraw=0,inline=false;
   const write=(id,value)=>{$(id).textContent=value;};
   const el=(tag,cls,text)=>{const x=document.createElement(tag);if(cls)x.className=cls;if(text!==undefined)x.textContent=text;return x;};
   const notice=message=>write("status",message);
@@ -94,7 +94,7 @@
     $("resetView").hidden=active.type==="timeline";
     write("viewLabel",r.spatial?"Perspective · "+(active.type==="vector"&&active.dimensions===4?"XYZ projection":"XYZ"):"Orthographic");
     write("renderMode",r.spatial?(r.glFailed?"Canvas fallback":"WebGL"):"Canvas");
-    write("viewHint",active.type==="timeline"?"Scrub the playhead · select an event":r.spatial?"Drag to orbit · scroll to zoom · select objects":"Drag to pan · scroll to zoom · select nodes");
+    write("viewHint",inline&&active.type!=="timeline"?"Drag to rotate/pan · Ctrl + scroll to zoom":active.type==="timeline"?"Scrub the playhead · select an event":r.spatial?"Drag to orbit · scroll to zoom · select objects":"Drag to pan · scroll to zoom · select nodes");
     buildLegend();renderSummary();$("search").value="";renderOutline();renderInspector();
     if(active.origin==="example"&&active.type==="vector")select(active.points[0]);
     if(active.origin==="example"&&active.type==="inference")select(active.nodes[active.nodes.length-1]);
@@ -127,7 +127,7 @@
     }
     if(!all.length)out.append(el("p","empty","No matching objects."));
   }
-  function select(item){selection=item;r.setSelection(item);renderOutline();renderInspector();frameDirty=true;}
+  function select(item){if(!active)return;selection=item;r.setSelection(item);renderOutline();renderInspector();frameDirty=true;}
   function renderInspector(){
     const out=$("inspector");out.replaceChildren();
     if(!selection){out.append(el("p","empty","Select a node, cluster, data point or event to inspect its properties."));return;}
@@ -187,7 +187,7 @@
     catch(e){showSourceError(e.message,text);}
   }
   $("sourceBtn").addEventListener("click",openSource);$("closeSource").addEventListener("click",()=>{$("sourcePanel").hidden=true;});
-  $("restoreSource").addEventListener("click",()=>{$("sourceText").value=source;$("sourceError").textContent="";});
+  $("restoreSource").addEventListener("click",()=>{$("sourceText").value=doc?source:customSource;$("sourceError").textContent="";});
   $("applySource").addEventListener("click",()=>applySource($("sourceText").value));
   $("importBtn").addEventListener("click",()=>$("importFile").click());
   $("importFile").addEventListener("change",async e=>{const f=e.target.files[0];e.target.value="";if(!f)return;if(f.size>limits.source*4){notice("Import is too large");return;}try{applySource(await f.text());}catch(err){notice("Import failed: "+err.message);}});
@@ -196,7 +196,13 @@
   function present(on){presenting=on; $("fullscreenBtn").hidden=!on; $("studio").classList.remove("show-inspector");setPressed("inspectBtn",false);$("studio").classList.toggle("presenting",on);write("presentBtn",on?"Exit presentation":"Present");$("presentBtn").setAttribute("aria-pressed",String(on));frameDirty=true;}
   $("presentBtn").addEventListener("click",()=>{if(presenting&&document.fullscreenElement)document.exitFullscreen?.().catch(()=>{});present(!presenting);});
   $("fullscreenBtn").addEventListener("click",async()=>{try{if(document.fullscreenElement){await document.exitFullscreen();}else{await document.documentElement.requestFullscreen();}}catch(e){notice("Full screen is not available in this browser.");}});
-  document.addEventListener("fullscreenchange",()=>write("fullscreenBtn",document.fullscreenElement?"Exit full screen":"Full screen"));
+  function setEmbedded(on){
+    $("studio").classList.toggle("embedded",on);
+    $("inlineActions").hidden=!on;
+    if(on) $("inlineActions").append($("exportPng"),$("fullscreenBtn"));
+    else $("presentBtn").before($("exportPng"),$("fullscreenBtn"));
+  }
+  document.addEventListener("fullscreenchange",()=>{write("fullscreenBtn",document.fullscreenElement?"Exit full screen":"Full screen");if(inline)setEmbedded(!document.fullscreenElement);});
   $("inspectBtn").addEventListener("click",()=>{const on=$("studio").classList.toggle("show-inspector");setPressed("inspectBtn",on);});
   $("inspectClose").addEventListener("click",()=>{$("studio").classList.remove("show-inspector");setPressed("inspectBtn",false);});
   $("prevSlide").addEventListener("click",()=>{if(page>0){page--;loadScene();}});
@@ -212,10 +218,10 @@
   $("zoomIn").addEventListener("click",()=>{r.magnify(1.18);frameDirty=true;});$("zoomOut").addEventListener("click",()=>{r.magnify(1/1.18);frameDirty=true;});
   $("resetView").addEventListener("click",()=>{r.resetView();st.angle=0;st.spin=false;$("angle").value=0;write("angleValue","0°");setPressed("spin",false);frameDirty=true;});
   const view=$("viewport");let pointer=null;
-  view.addEventListener("pointerdown",e=>{if(e.target.closest("button")||e.button!==0)return;pointer={id:e.pointerId,x:e.clientX,y:e.clientY,moved:false};view.setPointerCapture(e.pointerId);});
+  view.addEventListener("pointerdown",e=>{if(!active||e.target.closest("button")||e.button!==0)return;pointer={id:e.pointerId,x:e.clientX,y:e.clientY,moved:false};view.setPointerCapture(e.pointerId);});
   view.addEventListener("pointermove",e=>{if(!pointer||e.pointerId!==pointer.id)return;const dx=e.clientX-pointer.x,dy=e.clientY-pointer.y;if(Math.abs(dx)+Math.abs(dy)>2||pointer.moved){pointer.moved=true;r.drag(dx,dy);st.orbit=false;setPressed("orbit",false);frameDirty=true;pointer.x=e.clientX;pointer.y=e.clientY;}});
   view.addEventListener("pointerup",e=>{if(pointer&&!pointer.moved){const rect=view.getBoundingClientRect();select(r.pick(e.clientX-rect.left,e.clientY-rect.top));}pointer=null;});
-  view.addEventListener("pointercancel",()=>{pointer=null;});view.addEventListener("wheel",e=>{if(active.type==="timeline")return;e.preventDefault();r.magnify(Math.exp(-e.deltaY*.001));frameDirty=true;},{passive:false});
+  view.addEventListener("pointercancel",()=>{pointer=null;});view.addEventListener("wheel",e=>{if(!active||active.type==="timeline"||(inline&&!document.fullscreenElement&&!e.ctrlKey))return;e.preventDefault();r.magnify(Math.exp(-e.deltaY*.001));frameDirty=true;},{passive:false});
   window.addEventListener("keydown",e=>{if(e.key==="Escape"&&!$("sourcePanel").hidden){$("sourcePanel").hidden=true;return;}if(e.key==="Escape"&&presenting){present(false);return;}if(/INPUT|SELECT|TEXTAREA|BUTTON/.test(document.activeElement?.tagName))return;
     if(e.code==="Space"){e.preventDefault();$("play").click();}
     if(doc?.type==="presentation"&&e.key==="ArrowRight")$("nextSlide").click();
@@ -225,8 +231,11 @@
   r.resize();loadKey("graph");updatePlay();requestAnimationFrame(tick);
   window.addEventListener("message",e=>{
     if(e.source!==parent||e.data?.type!=="maya-viz-open"||initialReceived)return;initialReceived=true;
+    inline=e.data.inline===true; if(inline){setEmbedded(true);$("fullscreenBtn").hidden=false;write("viewHint","Drag to rotate · Ctrl + scroll to zoom");}
     if(typeof e.data.source==="string"){
-      customSource=e.data.source;renderLibrary();applySource(e.data.source);
+      customSource=e.data.source;renderLibrary();
+      try{setDocument(parse(e.data.source),e.data.source,"custom");notice("Scene applied");}
+      catch(err){doc=null;active=null;r.disposeScene();write("sceneTitle","Invalid scene");write("sceneDescription","The provided JSON could not be rendered.");write("sceneStats","");r.begin();r.gl?.clear();showSourceError(err.message,e.data.source);}
     }
   });
   parent.postMessage({type:"maya-viz-ready"},"*");

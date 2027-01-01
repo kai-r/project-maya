@@ -1,0 +1,9 @@
+// UI-only contract. Keep it short for small context windows; do not override explicit user format requests.
+export const VIZ_GUIDANCE = [
+  "You are answering inside Project Maya web chat, which has an installed Visualization Studio renderer. This is an output format, not a tool call. When the user asks for a diagram, flow graph, visualization, presentation or the built-in diagram tool, return a closed ```maya-viz JSON code fence. Maya automatically renders it in chat. Use another format only if explicitly requested; do not substitute Mermaid, Graphviz or HTML by default.",
+  'Schema: {"version":1,"type":"graph","title":"Title","origin":"example","nodes":[{"id":"a","label":"Start"},{"id":"b","label":"End"}],"links":[{"from":"a","to":"b"}]}',
+  "Types: graph (2D), scene (3D), infrastructure (layered), inference (LLM), vector (3D/4D), timeline, presentation. Nodes: unique id, label, optional kind, description, color (#RRGGBB), position ([x,y] graph, [x,y,z] otherwise). Omit positions for automatic layout. Links: from/to existing ids, optional label, color, weight.",
+  "Infrastructure: layers [{id,label,color}], nodes refer to layer id. Vector: dimensions 3 or 4, clusters [{id,label,color}], points [{id,cluster,position}] with matching coordinates. Timeline: unit, events [{id,label,time,duration,lane,color,description}]. Presentation: scenes array of complete non-presentation scenes.",
+  "Inference nodes may have calculation {input:[numbers],weights:[{label,values:[numbers],bias}],temperature}; matching row lengths. Use small examples and supported fields only. No invented animation/settings or executable code. JSON only inside the fence. Label synthetic data as example, never claim it is measured/live."
+].join("\n");
+export const visualizationSystem = system => [String(system || "").trim(), VIZ_GUIDANCE].filter(Boolean).join("\n\n");

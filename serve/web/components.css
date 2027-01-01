@@ -233,3 +233,14 @@ a:hover { color: var(--st-ink); }
   .dialog:has(.viz-host) .dialog__body { padding:0 4px 4px; }
   .viz-host { height:calc(100dvh - 100px); min-height:240px; }
 }
+
+/* Completed maya-viz fences render in the conversation; raw JSON is available via Source. */
+.code--viz pre[hidden], .viz-inline-slot[hidden] { display:none; }
+.viz-inline-slot { height:clamp(380px, 57vh, 590px); background:#0b1420; }
+.viz-host--inline { height:100%; min-height:0; border:0; border-radius:0; }
+@media(max-width:600px) {
+  .viz-inline-slot { height:440px; }
+  .code--viz .code__head { padding-left:8px; }
+  .code--viz .code__btn { padding:0 4px; min-width:22px; }
+  .code--viz .code__btn[data-code-wrap] { display:none; }
+}

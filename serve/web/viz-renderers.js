@@ -33,7 +33,7 @@
       this.gl=null;this.glFailed=false;this.scene=null;this.hits=[];this.projected=[];this.selection=null;
       this.reset();
     }
-    reset(){this.az=.73;this.el=.40;this.zoom=1;this.panX=0;this.panY=0;this.target=new T.Vector3();this.angle=0;this.plane="xw";this.lastAngle=null;}
+    reset(){this.az=.73;this.el=.40;this.zoom=1;this.panX=0;this.panY=0;this.target=new T.Vector3();this.angle=0;this.plane="xw";this.lastAngle=null;this.fitPositions=null;this.boundsSize=null;}
     resize(){
       const r=this.host.getBoundingClientRect();const d=Math.min(window.devicePixelRatio||1,1.7);
       this.w=Math.max(1,Math.round(r.width));this.h=Math.max(1,Math.round(r.height));this.dpr=d;
@@ -55,16 +55,18 @@
           this.gl.setClearColor(0x000000,0);this.gl.setPixelRatio(this.dpr);this.gl.setSize(this.w,this.h,false);}
         catch(e){this.glFailed=true;this.glCanvas.hidden=true;}
       }
-      if(scene.type==="vector"){this.az=.19;this.el=.28;this.zoom=1.48;}else if(scene.type==="inference"){this.az=.14;this.el=.24;this.zoom=1.34;}else if(scene.type==="scene"){this.zoom=1.12;}
+
       this.scene=new T.Scene();this.scene.add(new T.HemisphereLight(0xb4ddff,0x1a2639,2));
       const light=new T.DirectionalLight(0xcce6ff,2);light.position.set(4,9,5);this.scene.add(light);
       if(scene.type==="vector")this.buildVector();else this.buildNodes();
+      this.resetView();
       this.lastAngle=null;
     }
     fit(positions){
       let box=new T.Box3();positions.forEach(p=>box.expandByPoint(p));
       if(box.isEmpty())box.setFromCenterAndSize(new T.Vector3(),new T.Vector3(2,2,2));
       box.getCenter(this.target);const size=box.getSize(new T.Vector3());this.radius=Math.max(2,size.length()*.54);
+      this.boundsSize=size;this.fitPositions=positions;
       this.floorY=box.min.y-1.1;this.floorSize=Math.max(12,Math.ceil(this.radius*3));
       const grid=new T.GridHelper(this.floorSize,Math.min(32,Math.ceil(this.floorSize)),0x38516a,0x1c3146);
       grid.position.set(this.target.x,this.floorY,this.target.z);grid.material.transparent=true;grid.material.opacity=.36;this.scene.add(grid);
@@ -147,13 +149,33 @@
         this.neighbors=this.data.points.filter(p=>p.id!==obj.id).map(p=>({point:p,distance:dist(obj.position,p.position)})).sort((a,b)=>a.distance-b.distance).slice(0,5);
       }else this.neighbors=[];
     }
-    resetView(){this.az=this.data.type==="vector"?.19:this.data.type==="inference"?.14:.73;this.el=this.data.type==="vector"?.28:this.data.type==="inference"?.24:.40;this.zoom=this.data.type==="vector"?1.48:this.data.type==="inference"?1.34:this.data.type==="scene"?1.12:1;this.panX=this.panY=0;}
+    resetView(){
+      const type=this.data.type;
+      this.az=type==="vector"?.19:type==="inference"?.32:.73;
+      this.el=type==="vector"?.28:type==="inference"?.30:.40;
+      // Long pipelines drawn along Z are much easier to read from the side rather than end-on.
+      if(type!=="vector"&&this.boundsSize?.z>this.boundsSize.x*1.4)this.az=1.18;
+      this.zoom=type==="vector"?1.30:1;this.panX=this.panY=0;
+    }
     cameraUpdate(){
-      const target=this.target.clone();
-      const aspect=Math.min(1,this.w/this.h);
-      const d=this.radius/Math.tan(22*Math.PI/180)*1.21/this.zoom/aspect;
-      const radial=Math.cos(this.el)*d;
-      this.camera.position.set(target.x+Math.sin(this.az)*radial,target.y+Math.sin(this.el)*d,target.z+Math.cos(this.az)*radial);
+      const target=this.target.clone(), aspect=this.w/this.h, tan=Math.tan(this.camera.fov*Math.PI/360);
+      const back=new T.Vector3(Math.sin(this.az)*Math.cos(this.el),Math.sin(this.el),Math.cos(this.az)*Math.cos(this.el));
+      const right=new T.Vector3(Math.cos(this.az),0,-Math.sin(this.az)), up=back.clone().cross(right);
+      let distance=this.radius/tan*1.21/Math.min(1,aspect);
+      if(this.data.type!=="vector"&&this.fitPositions?.length){
+        // Fit the actual centers along the current camera axes, with room for mesh extents and labels.
+        // This avoids the very small framing of long, thin scenes caused by a bounding sphere.
+        const margin=this.data.type==="infrastructure"?1.8:.95;
+        distance=3;
+        for(const point of this.fitPositions){
+          const p=point.clone().sub(target), depth=p.dot(back)+margin;
+          distance=Math.max(distance,depth+(Math.abs(p.dot(right))+margin)/(tan*aspect*.83),
+                                     depth+(Math.abs(p.dot(up))+margin)/(tan*.73));
+        }
+      }
+      const d=distance/this.zoom;
+      this.camera.far=Math.max(500,d+this.radius*4);this.camera.updateProjectionMatrix();
+      this.camera.position.copy(target).addScaledVector(back,d);
       this.camera.lookAt(target);this.camera.updateMatrixWorld();
     }
     project(p){
@@ -232,11 +254,44 @@
       c.fillStyle=rgba(color,.45);c.beginPath();c.arc(x,y,r*1.7,0,TAU);c.fill();
       c.fillStyle="#e7f9ff";c.beginPath();c.arc(x,y,r*.75,0,TAU);c.fill();
     }
+    graphPositions(scene){
+      // Layer acyclic flows from roots to sinks; cyclic/disconnected remainder gets its own rows.
+      const ids=scene.nodes.map(n=>n.id),degree=new Map(ids.map(id=>[id,0])),rank=new Map(ids.map(id=>[id,0]));
+      const next=new Map(ids.map(id=>[id,[]]));
+      for(const l of scene.links){degree.set(l.to,degree.get(l.to)+1);next.get(l.from).push(l.to);}
+      const queue=ids.filter(id=>degree.get(id)===0),done=new Set();
+      while(queue.length){const id=queue.shift();done.add(id);for(const target of next.get(id)){
+        rank.set(target,Math.max(rank.get(target),rank.get(id)+1));degree.set(target,degree.get(target)-1);
+        if(degree.get(target)===0)queue.push(target);
+      }}
+      const groups=new Map();
+      // Preserve partial ranks for cycles; give all-cyclic graphs a deterministic spread.
+      let extra=Math.max(0,...[...done].map(id=>rank.get(id)))+1;
+      for(const id of ids){
+        const k=done.has(id)?rank.get(id):extra++;
+        if(!groups.has(k))groups.set(k,[]);groups.get(k).push(id);
+      }
+      const result=new Map(),ordered=[...groups].sort((a,b)=>a[0]-b[0]);
+      // Wrap long flows into alternating rows so a chat-width diagram remains useful.
+      const columns=Math.min(5,ordered.length),rows=[];
+      for(let i=0;i<ordered.length;i+=columns)rows.push(ordered.slice(i,i+columns));
+      let centerY=0,previousHalf=0;
+      rows.forEach((row,j)=>{
+        const half=Math.max(...row.map(([,items])=>(items.length-1)*.825));
+        if(j)centerY-=previousHalf+half+2.05;
+        row.forEach(([,items],k)=>items.forEach((id,i)=>{
+          const column=j%2?columns-1-k:k;
+          result.set(id,[column*2.5,centerY+((items.length-1)/2-i)*1.65]);
+        }));
+        previousHalf=half;
+      });
+      return scene.nodes.map(n=>n.position||result.get(n.id));
+    }
     drawGraph(state){
-      const c=this.c,s=this.data;const positions=s.nodes.map((n,i)=>n.position||[i%4,Math.floor(i/4)]);
+      const c=this.c,s=this.data;const positions=this.graphPositions(s);
       const minX=Math.min(...positions.map(p=>p[0])),maxX=Math.max(...positions.map(p=>p[0]));const minY=Math.min(...positions.map(p=>p[1])),maxY=Math.max(...positions.map(p=>p[1]));
-      const scale=Math.max(42,Math.min((this.w-150)/Math.max(1,maxX-minX),(this.h-125)/Math.max(1,maxY-minY),105))*this.zoom;
-      const w=clamp(126*this.zoom,68,170),h=clamp(70*this.zoom,43,100);
+      const scale=Math.max(4,Math.min(Math.max(1,this.w-22)/Math.max(2.4,maxX-minX+2.4),Math.max(1,this.h-74)/Math.max(1.6,maxY-minY+1.6),105))*this.zoom;
+      const w=clamp(1.95*scale,20,170),h=clamp(1.12*scale,18,92);
       const points=new Map(s.nodes.map((n,i)=>[n.id,{x:this.w/2+(positions[i][0]-(minX+maxX)/2)*scale+this.panX,y:this.h/2-(positions[i][1]-(minY+maxY)/2)*scale+this.panY}]));
       const arrow=(x,y,a,color)=>{c.fillStyle=color;c.beginPath();c.moveTo(x,y);c.lineTo(x-8*Math.cos(a-.45),y-8*Math.sin(a-.45));c.lineTo(x-8*Math.cos(a+.45),y-8*Math.sin(a+.45));c.closePath();c.fill();};
       for(let i=0;i<s.links.length;i++){
@@ -252,6 +307,7 @@
       }
       for(const n of s.nodes){const p=points.get(n.id),x=p.x-w/2,y=p.y-h/2,selected=this.selection?.id===n.id;
         round(c,x,y,w,h,9);const g=c.createLinearGradient(x,y,x,y+h);g.addColorStop(0,"#17283b");g.addColorStop(1,"#0f1c2c");c.fillStyle=g;c.fill();c.strokeStyle=rgba(n.color,selected?1:.55);c.lineWidth=selected?2:1;c.stroke();
+        if(w<58||h<35){c.fillStyle=n.color;round(c,x+3,y+3,4,4,2);c.fill();c.font=font(8,650);c.textAlign="center";c.fillStyle="#e8f2ff";c.fillText(ellipsis(c,n.label,w-6),p.x,p.y+3);this.hits.push({x,y,w,h,item:n});continue;}
         c.fillStyle=n.color;round(c,x+9,y+9,6,6,3);c.fill();c.textAlign="left";c.font=font(10,600);c.fillStyle=n.color;c.fillText(ellipsis(c,n.kind.toUpperCase(),w-28),x+20,y+12);
         c.font=font(12,650);c.fillStyle="#e8f2ff";
         if(c.measureText(n.label).width<=w-18)c.fillText(n.label,x+9,y+h*.61);

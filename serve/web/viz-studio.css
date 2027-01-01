@@ -29,3 +29,28 @@
 #inspectClose{display:none}.inspector-heading{display:flex;align-items:center;justify-content:space-between}
 .calc-picker{width:100%;margin:5px 0}.calc-detail{border:1px solid var(--line);padding:4px 8px;border-radius:5px;background:#0d1825}
 @media(max-width:760px){#inspectClose{display:block;font-size:17px;line-height:1;padding:2px 7px;color:var(--ink)}.show-inspector .right{padding-top:12px}}
+
+/* The conversation is a compact interactive viewport, not the whole Studio workspace. */
+#studio.embedded { grid-template-rows:minmax(0,1fr) 24px; }
+.embedded .top { display:none; }
+.embedded .workspace { grid-template-columns:minmax(0,1fr); grid-template-rows:minmax(0,1fr); }
+.embedded .left,.embedded .right { display:none; }
+.embedded .scene-title { padding:9px 12px; flex-wrap:wrap; }
+.embedded .scene-title>div:first-child { flex:1; }
+.embedded .scene-title h1 { font-size:16px; overflow-wrap:anywhere; }
+.embedded .scene-title p { display:none; }
+.inline-actions { display:flex; gap:4px; align-items:center; }
+.inline-actions button { font-size:11px; padding:5px 7px; }
+.embedded #inspectBtn { display:inline-block; }
+.embedded #inspectClose { display:block; padding:2px 7px; }
+.embedded.show-inspector .right { display:block;position:absolute;right:0;top:0;bottom:24px;width:min(270px,78vw);z-index:12;box-shadow:-10px 0 36px #0008;padding:12px; }
+.embedded.show-inspector .viewtools { z-index:4; }
+.embedded .source-panel { inset:0 0 24px; }
+.embedded .viewport { touch-action:pan-y; }
+.embedded .viewhint { display:none; }
+.embedded .status span:last-child { display:none; }
+@media(max-width:460px) {
+  .embedded .four { flex-wrap:wrap; }
+  .embedded .four input { flex:1; }
+  .embedded .scene-title h1 { font-size:14px; }
+}
