@@ -40,11 +40,12 @@ No npm install, CDN, remote fonts, API key or engine restart is needed at runtim
 - **GIF** appears beside PNG for animated scenes, including individual animated presentation slides.
   Choose the playback speed (0.25×–4×), then click GIF. Export starts at the beginning of the scene,
   retaining the current view, selection, orbit and W-spin settings, without moving the live playhead.
-  With Orbit enabled in a 3D view, the GIF makes one full 360° camera revolution starting at the
-  current angle over the animation cycle (16 seconds at 1×, 8 at 2×, 4 at 4×).
-  The chosen speed controls both data playback and the duration of the exported camera turn.
-  Orbit off preserves the camera angle. The live orbit speed is unchanged; the export uses its own
-  full-turn timing so the camera returns to its starting view at the loop boundary.
+  With Orbit enabled in a 3D view, the live camera and GIF use the same fixed 16-second
+  revolution, independent of the playback speed. The GIF completes one 360° turn from the
+  current angle. Data runs at the selected speed and repeats as needed within that turn
+  (or shows just part of its cycle at slow speeds). Only the camera loop is guaranteed
+  to return to its starting phase. Orbit off preserves the camera angle and the regular
+  animation export duration. No extra export controls are needed.
   The resulting GIF loops locally; no recording service or additional dependency is needed.
   Exports are bounded to an 800-pixel longest edge, up to 160 frames and 64 seconds of playback.
   Longer/slower clips use fewer frames per second; exceptionally long timelines export the first 64 seconds

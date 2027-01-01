@@ -623,26 +623,26 @@ class VisualizationBrowser(unittest.TestCase):
                 }""")
                 frame.locator("#orbit").click()
                 frame.locator("#speed").select_option("4")
-                with page.expect_download(timeout=60000) as dl:
+                with page.expect_download(timeout=120000) as dl:
                     frame.locator("#exportGif").click()
                 with Image.open(dl.value.path()) as image:
-                    self.assertEqual(image.n_frames, 40)
+                    self.assertEqual(image.n_frames, 160)
                     first = image.convert("RGB")
-                    image.seek(20)
+                    image.seek(80)
                     self.assertIsNotNone(ImageChops.difference(first, image.convert("RGB")).getbbox())
                     total = 0
                     for i in range(image.n_frames):
                         image.seek(i)
                         total += image.info["duration"]
-                    self.assertEqual(total, 4000)
+                    self.assertEqual(total, 16000)
                 expect(frame.locator("#exportGif")).to_have_text("GIF")
                 record = frame.locator("#studio").evaluate("e=>window.orbitCapture")
-                self.assertEqual(len(record["frames"]), 40)
+                self.assertEqual(len(record["frames"]), 160)
                 self.assertAlmostEqual(record["start"], record["liveStart"])
                 self.assertAlmostEqual(record["liveStart"], record["liveEnd"])
                 for i, (azimuth, elapsed) in enumerate(record["frames"]):
-                    self.assertAlmostEqual(azimuth - record["start"], 2 * math.pi * i / 40)
-                    self.assertAlmostEqual(elapsed, 16 * i / 40)
+                    self.assertAlmostEqual(azimuth - record["start"], 2 * math.pi * i / 160)
+                    self.assertAlmostEqual(elapsed, (i / 10 * 4) % 16)
                 expect(frame.locator("#status")).to_contain_text("360° orbit")
                 expect(frame.locator("#play")).to_have_text("Play")
                 expect(frame.locator("#orbit")).to_have_attribute("aria-pressed", "true")

@@ -1,6 +1,10 @@
 /* Local GIF89a encoder for bounded visualization exports. No dependencies or network. */
 (() => {
   "use strict";
+  // Shared by the live camera and the export: one turn in 16 real seconds,
+  // independent of the data animation's playback multiplier.
+  const ORBIT_SECONDS=16;
+  const orbitAngle=seconds=>2*Math.PI*seconds/ORBIT_SECONDS;
   const palette=[];
   for(let r=0;r<6;r++)for(let g=0;g<6;g++)for(let b=0;b<6;b++)palette.push([r*51,g*51,b*51]);
   // Extra dark blue and neutral shades preserve Maya's viewport gradient and labels.
@@ -67,18 +71,20 @@
       return new Blob([...this.parts,Uint8Array.of(0x3b)],{type:"image/gif"});
     }
   }
-  // Keep playback speed and one cycle's timing; sample fewer frames for
-  // long/slow clips rather than speeding them up. Very long timelines are clipped.
+  // Keep data playback speed and one cycle's timing when Orbit is off.
+  // With Orbit on, capture one fixed-period camera turn; the data may loop.
+  // Sample fewer frames for long/slow clips. Very long timelines are clipped.
   function plan(duration,speed,{orbit=false}={}){
-    const seconds=duration/speed,total=Math.max(2,Math.min(6400,Math.round(seconds*100)));
+    const seconds=orbit?ORBIT_SECONDS:duration/speed,total=Math.max(2,Math.min(6400,Math.round(seconds*100)));
     const frames=Math.min(160,Math.max(1,Math.ceil(total/10)));
     return {frames,total,clipped:seconds>64,sample(i){
       const start=Math.round(i*total/frames),end=Math.round((i+1)*total/frames);
-      // One complete camera revolution per exported clip, regardless of
-      // playback speed or frame budget. The loop supplies the 360° endpoint;
-      // don't duplicate the first view as a final frame.
-      return {elapsed:start/100*speed,delay:end-start,azimuthOffset:orbit?2*Math.PI*start/total:0};
+      // Data time follows its own speed and wraps just like live playback.
+      // Keep unwrapped time for continuous W-spin. The loop supplies the
+      // 360° camera endpoint; don't duplicate the first view at the end.
+      const played=start/100*speed;
+      return {elapsed:orbit?played%duration:played,played,delay:end-start,azimuthOffset:orbit?orbitAngle(start/100):0};
     }};
   }
-  window.MayaVizGif=Object.freeze({Encoder,plan});
+  window.MayaVizGif=Object.freeze({Encoder,plan,orbitAngle});
 })();

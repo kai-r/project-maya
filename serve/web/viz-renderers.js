@@ -282,7 +282,7 @@
     }
     drawSpatial(state){
       const c=this.c,s=this.data;
-      if(state.orbit&&state.playing)this.az+=state.delta*.055*state.speed;
+      if(state.orbit&&state.playing)this.az+=MayaVizGif.orbitAngle(state.delta);
       if(s.type==="vector"&&(this.lastAngle!==state.angle||this.lastPlane!==state.plane))this.updateVector(state.angle,state.plane);
       this.cameraUpdate();
       if(this.gl&&!this.glFailed){

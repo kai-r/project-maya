@@ -14,7 +14,7 @@
           <button id="copyExamplePrompt" type="button" title="Copy this example's prompt to the clipboard">Copy prompt</button>
           <button id="useExamplePrompt" type="button" title="Add this example's prompt to your chat without sending it">Use in chat</button>
         </div>
-        <button id="sourceBtn" title="Edit the scene's JSON">Source</button><button id="importBtn" hidden>Import</button><button id="exportJson">JSON</button><button id="exportPng">PNG</button><button id="exportGif" title="Export an animated GIF at the selected playback speed (Orbit on: full 360° turn)" hidden>GIF</button><button id="fullscreenBtn" hidden>Full screen</button><button id="presentBtn" class="primary">Present</button><input id="importFile" type="file" accept=".json,application/json" hidden></div>
+        <button id="sourceBtn" title="Edit the scene's JSON">Source</button><button id="importBtn" hidden>Import</button><button id="exportJson">JSON</button><button id="exportPng">PNG</button><button id="exportGif" title="Export animated GIF at the selected data speed (Orbit on: fixed 16-second full turn)" hidden>GIF</button><button id="fullscreenBtn" hidden>Full screen</button><button id="presentBtn" class="primary">Present</button><input id="importFile" type="file" accept=".json,application/json" hidden></div>
     </header>
     <div class="workspace">
       <aside class="left pane">
@@ -34,7 +34,7 @@
         <div id="viewport" class="viewport" tabindex="0" aria-label="Interactive scene. Drag to rotate or pan, scroll to zoom. Select an object using the scene outline.">
           <canvas id="webgl" aria-hidden="true"></canvas><canvas id="canvas" aria-label="Scene visualization"></canvas>
           <div class="viewport-meta"><span id="viewLabel"></span><span id="renderMode" class="subtle"></span></div>
-          <div class="viewtools"><select id="labels" aria-label="Label density" title="Adaptive 3D labels: show more, or only selected and hovered objects"><option value="auto">Labels: Auto</option><option value="more">Labels: More</option><option value="selected">Labels: Focus</option></select><button id="orbit" aria-pressed="false" title="Automatic orbit">Orbit</button><button id="zoomIn" aria-label="Zoom in" title="Zoom in">+</button><button id="zoomOut" aria-label="Zoom out" title="Zoom out">−</button><button id="resetView" title="Reset camera">Reset</button><button id="inspectBtn" aria-pressed="false">Inspect</button></div>
+          <div class="viewtools"><select id="labels" aria-label="Label density" title="Adaptive 3D labels: show more, or only selected and hovered objects"><option value="auto">Labels: Auto</option><option value="more">Labels: More</option><option value="selected">Labels: Focus</option></select><button id="orbit" aria-pressed="false" title="Automatic camera orbit at a fixed speed, independent of animation playback">Orbit</button><button id="zoomIn" aria-label="Zoom in" title="Zoom in">+</button><button id="zoomOut" aria-label="Zoom out" title="Zoom out">−</button><button id="resetView" title="Reset camera">Reset</button><button id="inspectBtn" aria-pressed="false">Inspect</button></div>
           <div id="legend" class="legend"></div>
           <div id="viewHint" class="viewhint"></div>
         </div>
@@ -243,7 +243,7 @@
     if(!active||active.type==="chart")return;
     const job={cancelled:false},scene=active,speed=st.speed,settings={...st};
     const orbit=r.spatial&&settings.orbit,plan=MayaVizGif.plan(durationFor(scene),speed,{orbit});
-    const orbitNote=orbit?" · 360° orbit":"";
+    const orbitNote=orbit?" · 360° orbit (16 s)":"";
     gifJob=job;write("exportGif","Cancel GIF");notice("Preparing GIF…"+orbitNote);
     let capture;
     try{
@@ -254,8 +254,8 @@
         // Yield between frames to keep the chat and cancel button responsive.
         await new Promise(resolve=>setTimeout(resolve,0));
         if(job.cancelled)return;
-        const {elapsed,delay,azimuthOffset}=plan.sample(i);
-        const angle=settings.spin&&scene.dimensions===4?((settings.angle+elapsed*22+180)%360+360)%360-180:settings.angle;
+        const {elapsed,played,delay,azimuthOffset}=plan.sample(i);
+        const angle=settings.spin&&scene.dimensions===4?((settings.angle+played*22+180)%360+360)%360-180:settings.angle;
         capture.az=initialAz+azimuthOffset;
         capture.draw({...settings,playing:true,orbit:false,angle,elapsed,progress:elapsed/durationFor(scene),delta:0});
         capture.capture(out);
@@ -264,7 +264,7 @@
       }
       if(!job.cancelled){
         download(encoder.finish(),safeName(scene.title)+".gif");
-        notice("GIF export requested · "+speed+"×"+orbitNote+(plan.clipped?" · first 64 s":""));
+        notice("GIF export requested · "+speed+"× animation"+orbitNote+(plan.clipped?" · first 64 s":""));
       }
     }catch(e){if(!job.cancelled)notice("GIF export failed: "+e.message);}
     finally{capture?.disposeExport();if(gifJob===job){gifJob=null;write("exportGif","GIF");}}

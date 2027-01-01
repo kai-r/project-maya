@@ -109,20 +109,25 @@ test("GIF speed, duration, sample and export limits",async()=>{
   assert.equal(long.clipped,true);
   assert.throws(()=>new gif.Encoder(801,20));
 });
-test("GIF orbit completes exactly one revolution at every playback speed",()=>{
+test("GIF orbit is fixed and data playback is independent at every speed",()=>{
   const gif=window.MayaVizGif,turn=2*Math.PI;
+  const fixedOrbit=gif.plan(16,1,{orbit:true});
+  assert.equal(gif.orbitAngle(16),turn);
+  assert.equal(gif.orbitAngle(8),Math.PI);
   for(const speed of [.25,.5,1,2,4]){
     const plan=gif.plan(16,speed,{orbit:true});
     const fixed=gif.plan(16,speed);
-    assert.equal(plan.total,1600/speed);
-    assert.equal(plan.frames,fixed.frames);
+    assert.equal(plan.total,1600);
+    assert.equal(plan.frames,160);
+    assert.equal(fixed.total,1600/speed);
     assert.equal(plan.sample(0).azimuthOffset,0);
     let time=0;
     for(let i=0;i<plan.frames;i++){
-      const sample=plan.sample(i),stationary=fixed.sample(i);
-      assert.equal(sample.elapsed,stationary.elapsed);
-      assert.equal(sample.delay,stationary.delay);
-      assert.equal(stationary.azimuthOffset,0);
+      const sample=plan.sample(i),reference=fixedOrbit.sample(i);
+      assert.equal(sample.azimuthOffset,reference.azimuthOffset);
+      assert.equal(sample.delay,reference.delay);
+      assert.equal(sample.played,time/100*speed);
+      assert.equal(sample.elapsed,sample.played%16);
       assert.ok(Math.abs(sample.azimuthOffset-turn*time/plan.total)<1e-12);
       assert.ok(sample.azimuthOffset<turn);
       time+=sample.delay;
@@ -132,5 +137,12 @@ test("GIF orbit completes exactly one revolution at every playback speed",()=>{
     }
     assert.equal(time,plan.total);
     assert.equal(plan.clipped,false);
+    for(let i=0;i<fixed.frames;i++){
+      const sample=fixed.sample(i);
+      assert.equal(sample.azimuthOffset,0);
+      assert.equal(sample.elapsed,sample.played);
+    }
   }
+  assert.equal(gif.plan(16,4,{orbit:true}).sample(40).elapsed,0);
+  assert.equal(gif.plan(16,.25,{orbit:true}).sample(80).elapsed,2);
 });
