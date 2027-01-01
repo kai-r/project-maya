@@ -5,7 +5,7 @@ Open **Settings → Appearance → Viz Examples** to explore the built-in scene 
 Select a built-in example and choose **Copy prompt** to copy a small natural-language request, or **Use in chat** to add it to the current chat composer without sending it or replacing any existing draft.
 When visualizations are enabled, the web chat provides the model with a compact `maya-viz` schema in its system message (appended to existing chat instructions).
 Closed `maya-viz` JSON fences show source by default; incomplete fences remain code while streaming. Automatic rendering and animation playback are optional settings.
-**Visualize** opens the inline view and **Source** returns to the original JSON. The inline view has PNG export, inspection and **Full screen** to expand to the workspace, including the editor, on browsers that support fullscreen.
+**Visualize** opens the inline view and **Source** returns to the original JSON. The inline view has PNG export, GIF export for animated scenes, inspection and **Full screen** to expand to the workspace, including the editor, on browsers that support fullscreen.
 The renderer is mounted only near the visible conversation, and unloaded when scrolled away; reopening a distant scene starts its camera and playback at defaults.
 Scroll normally through chat; use Ctrl + scroll or the zoom buttons to zoom an inline scene.
 No npm install, CDN, remote fonts, API key or engine restart is needed at runtime. External API clients are unchanged. Studio controls follow the host Maya light/dark theme and color scheme; the visualization viewport and data colors retain their independent palette.
@@ -29,6 +29,14 @@ No npm install, CDN, remote fonts, API key or engine restart is needed at runtim
   they have no animation or camera controls and are responsive to the viewport.
 - Source: edit and validate declarative JSON. Import a .json file; export a scene/presentation as normalized JSON or
   the visible scene as a PNG. PNG captures the viewport (including labels), not the surrounding controls.
+- **GIF** appears beside PNG for animated scenes, including individual animated presentation slides.
+  Choose the playback speed (0.25×–4×), then click GIF. Export starts at the beginning of the scene,
+  retaining the current view, selection, orbit and W-spin settings, without moving the live playhead.
+  The resulting GIF loops locally; no recording service or additional dependency is needed.
+  Exports are bounded to an 800-pixel longest edge, up to 160 frames and 64 seconds of playback.
+  Longer/slower clips use fewer frames per second; exceptionally long timelines export the first 64 seconds
+  at the chosen speed, as indicated in the status bar. Click **Cancel GIF** to stop an active export.
+  Static charts retain PNG export only.
 - Present: hide the side panels, optionally enter browser full screen, and navigate the presentation's scenes.
   Left/right arrow keys navigate scenes and Space toggles playback when focus is not in a control.
 - If WebGL is unavailable, spatial scenes use a simpler projected Canvas drawing.
@@ -166,7 +174,7 @@ as other scenes, and requires no extra library, remote assets, or execution of m
 ### Presentation
 
 Set `type: "presentation"` and `scenes` containing 1–12 complete non-presentation scene objects. Each scene can use a
-different renderer. Export JSON to retain the deck; PNG exports the current view.
+different renderer. Export JSON to retain the deck; PNG exports the current view; GIF exports the current animated slide.
 
 ## Integration and safety
 

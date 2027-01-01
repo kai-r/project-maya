@@ -9,7 +9,7 @@
     <header class="top">
       <div class="brand"><span class="brand-mark" aria-hidden="true">M</span><div><strong id="workspaceName">Visualization Studio</strong><small>Maya / workspace</small></div></div>
       <div class="doc"><span id="documentName">Untitled scene</span><span id="origin" class="tag">EXAMPLE</span></div>
-      <div class="top-actions"><button id="sourceBtn" title="Edit the scene's JSON">Source</button><button id="importBtn">Import</button><button id="exportJson">JSON</button><button id="exportPng">PNG</button><button id="fullscreenBtn" hidden>Full screen</button><button id="presentBtn" class="primary">Present</button><input id="importFile" type="file" accept=".json,application/json" hidden></div>
+      <div class="top-actions"><button id="sourceBtn" title="Edit the scene's JSON">Source</button><button id="importBtn">Import</button><button id="exportJson">JSON</button><button id="exportPng">PNG</button><button id="exportGif" title="Export an animated GIF at the selected playback speed" hidden>GIF</button><button id="fullscreenBtn" hidden>Full screen</button><button id="presentBtn" class="primary">Present</button><input id="importFile" type="file" accept=".json,application/json" hidden></div>
     </header>
     <div class="workspace">
       <aside class="left pane">
@@ -60,6 +60,7 @@
   const reduced=matchMedia("(prefers-reduced-motion: reduce)").matches;
   let st={playing:false,orbit:false,spin:false,angle:0,plane:"xw",labels:"auto",speed:1,elapsed:0,progress:0,delta:0};
   let frameDirty=true,presenting=false,lastTime=0,lastDraw=0,inline=false,exampleMode=false;
+  let gifJob=null;
   const write=(id,value)=>{$(id).textContent=value;};
   const el=(tag,cls,text)=>{const x=document.createElement(tag);if(cls)x.className=cls;if(text!==undefined)x.textContent=text;return x;};
   const notice=message=>write("status",message);
@@ -86,6 +87,7 @@
     loadScene();
   }
   function loadScene(){
+    cancelGif();
     active=doc.type==="presentation"?doc.scenes[page]:doc;
     r.set(active);selection=null;st.elapsed=0;st.angle=0;st.plane="xw";st.spin=false;st.orbit=false;
     $("angle").value="0";$("plane").value="xw";write("angleValue","0°");setPressed("spin",false);setPressed("orbit",false);
@@ -99,6 +101,7 @@
     $("fourControls").hidden=!(active.type==="vector"&&active.dimensions===4);
     $("studio").classList.toggle("chart-mode",isChart);
     document.querySelector(".transport").hidden=isChart;
+    $("exportGif").hidden=isChart;
     $("labels").hidden=!r.spatial;$("orbit").hidden=!r.spatial;$("zoomIn").hidden=isChart||active.type==="timeline";$("zoomOut").hidden=isChart||active.type==="timeline";
     $("resetView").hidden=isChart||active.type==="timeline";
     write("viewLabel",isChart?"Data chart":r.spatial?"Perspective · "+(active.type==="vector"&&active.dimensions===4?"XYZ projection":"XYZ"):"Orthographic");
@@ -186,7 +189,8 @@
       const links=active.links.filter(l=>l.from===selection.id||l.to===selection.id);if(links.length){out.append(el("h4","","Connections"));for(const l of links){const target=active.nodes.find(n=>n.id===(l.from===selection.id?l.to:l.from));const b=el("button","neighbor");b.append(el("span","",target.label),el("small","",l.label||"link"));b.addEventListener("click",()=>select(target));out.append(b);}}
     }
   }
-  function duration(){return active?.type==="timeline"?Math.max(.1,...active.events.map(e=>e.time+e.duration)):16;}
+  function durationFor(scene){return scene?.type==="timeline"?Math.max(.1,...scene.events.map(e=>e.time+e.duration)):16;}
+  function duration(){return durationFor(active);}
   function updatePlay(){write("play",st.playing?"Pause":"Play");$("play").setAttribute("aria-label",st.playing?"Pause animation":"Play animation");}
   function tick(now){
     requestAnimationFrame(tick);if(!active)return;
@@ -216,14 +220,47 @@
   $("importFile").addEventListener("change",async e=>{const f=e.target.files[0];e.target.value="";if(!f)return;if(f.size>limits.source*4){notice("Import is too large");return;}try{applySource(await f.text());}catch(err){notice("Import failed: "+err.message);}});
   $("exportJson").addEventListener("click",()=>{if(doc){download(new Blob([JSON.stringify(doc,null,2)],{type:"application/json"}),safeName(doc.title)+".json");notice("JSON export requested");}});
   $("exportPng").addEventListener("click",async()=>{if(!active)return;try{r.draw(st);const blob=await r.png();if(!blob)throw Error("No image");download(blob,safeName(active.title)+".png");notice("PNG export requested");}catch(e){notice("PNG export failed: "+e.message);}});
+  function cancelGif(){
+    if(!gifJob)return;
+    gifJob.cancelled=true;gifJob=null;write("exportGif","GIF");notice("GIF export cancelled");
+  }
+  $("exportGif").addEventListener("click",async()=>{
+    if(gifJob){cancelGif();return;}
+    if(!active||active.type==="chart")return;
+    const job={cancelled:false},scene=active,speed=st.speed,settings={...st},plan=MayaVizGif.plan(duration(),speed);
+    gifJob=job;write("exportGif","Cancel GIF");notice("Preparing GIF…");
+    let capture;
+    try{
+      capture=r.exportRenderer(800);
+      const encoder=new MayaVizGif.Encoder(capture.canvas.width,capture.canvas.height);
+      const out=document.createElement("canvas"),initialAz=capture.az;
+      for(let i=0;i<plan.frames;i++){
+        // Yield between frames to keep the chat and cancel button responsive.
+        await new Promise(resolve=>setTimeout(resolve,0));
+        if(job.cancelled)return;
+        const {elapsed,delay}=plan.sample(i);
+        const angle=settings.spin&&scene.dimensions===4?((settings.angle+elapsed*22+180)%360+360)%360-180:settings.angle;
+        capture.az=initialAz+(settings.orbit?elapsed*.055:0);
+        capture.draw({...settings,playing:true,orbit:false,angle,elapsed,progress:elapsed/durationFor(scene),delta:0});
+        capture.capture(out);
+        encoder.frame(out.getContext("2d").getImageData(0,0,out.width,out.height).data,delay);
+        notice("Exporting GIF · "+Math.round((i+1)/plan.frames*100)+"%");
+      }
+      if(!job.cancelled){
+        download(encoder.finish(),safeName(scene.title)+".gif");
+        notice("GIF export requested · "+speed+"×"+(plan.clipped?" · first 64 s":""));
+      }
+    }catch(e){if(!job.cancelled)notice("GIF export failed: "+e.message);}
+    finally{capture?.disposeExport();if(gifJob===job){gifJob=null;write("exportGif","GIF");}}
+  });
   function present(on){presenting=on; $("fullscreenBtn").hidden=!on; $("studio").classList.remove("show-inspector");setPressed("inspectBtn",false);$("studio").classList.toggle("presenting",on);write("presentBtn",on?"Exit presentation":"Present");$("presentBtn").setAttribute("aria-pressed",String(on));frameDirty=true;}
   $("presentBtn").addEventListener("click",()=>{if(presenting&&document.fullscreenElement)document.exitFullscreen?.().catch(()=>{});present(!presenting);});
   $("fullscreenBtn").addEventListener("click",async()=>{try{if(document.fullscreenElement){await document.exitFullscreen();}else{await document.documentElement.requestFullscreen();}}catch(e){notice("Full screen is not available in this browser.");}});
   function setEmbedded(on){
     $("studio").classList.toggle("embedded",on);
     $("inlineActions").hidden=!on;
-    if(on) $("inlineActions").append($("exportPng"),$("fullscreenBtn"));
-    else $("presentBtn").before($("exportPng"),$("fullscreenBtn"));
+    if(on) $("inlineActions").append($("exportPng"),$("exportGif"),$("fullscreenBtn"));
+    else $("presentBtn").before($("exportPng"),$("exportGif"),$("fullscreenBtn"));
   }
   document.addEventListener("fullscreenchange",()=>{write("fullscreenBtn",document.fullscreenElement?"Exit full screen":"Full screen");if(inline)setEmbedded(!document.fullscreenElement);});
   $("inspectBtn").addEventListener("click",()=>{const on=$("studio").classList.toggle("show-inspector");setPressed("inspectBtn",on);});
@@ -274,7 +311,7 @@
     if(typeof e.data.source==="string"){
       customSource=e.data.source;renderLibrary();
       try{const result=parseWithRepair(e.data.source);customSource=result.source;setDocument(result.scene,result.source,"custom");notice(result.repairs?"Scene applied · escaped "+result.repairs+" control character(s)":"Scene applied");}
-      catch(err){doc=null;active=null;r.disposeScene();write("sceneTitle","Invalid scene");write("sceneDescription","The provided JSON could not be rendered.");write("sceneStats","");r.begin();r.gl?.clear();showSourceError(err.message,e.data.source);}
+      catch(err){cancelGif();$("exportGif").hidden=true;doc=null;active=null;r.disposeScene();write("sceneTitle","Invalid scene");write("sceneDescription","The provided JSON could not be rendered.");write("sceneStats","");r.begin();r.gl?.clear();showSourceError(err.message,e.data.source);}
     }
   });
   parent.postMessage({type:"maya-viz-ready"},"*");

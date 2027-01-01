@@ -495,12 +495,33 @@
     }
     drag(dx,dy){if(["timeline","chart"].includes(this.data.type))return;if(this.spatial){this.az-=dx*.007;this.el=clamp(this.el+dy*.006,-.14,1.42);}else{this.panX+=dx;this.panY+=dy;}}
     magnify(f){if(!["timeline","chart"].includes(this.data.type))this.zoom=clamp(this.zoom*f,.42,3.5);}
-    png(){const out=document.createElement("canvas");out.width=this.canvas.width;out.height=this.canvas.height;const c=out.getContext("2d");
+    // Capture from a separate renderer so exports never move the visible camera,
+    // change the playhead or include live hover tooltips.
+    exportRenderer(maxEdge){
+      const copy=new Renderer(this.host,document.createElement("canvas"),document.createElement("canvas"));
+      copy.w=this.w;copy.h=this.h;copy.dpr=Math.min(this.dpr,maxEdge/Math.max(this.w,this.h));
+      copy.canvas.width=Math.max(1,Math.floor(copy.w*copy.dpr));copy.canvas.height=Math.max(1,Math.floor(copy.h*copy.dpr));
+      copy.camera.aspect=copy.w/copy.h;copy.camera.updateProjectionMatrix();
+      const bounds=this.labelBounds();copy.labelBounds=()=>bounds;
+      try{
+        copy.set(this.data);
+        for(const key of ["az","el","zoom","panX","panY"])copy[key]=this[key];
+        copy.target.copy(this.target);copy.setSelection(this.selection);
+        return copy;
+      }catch(e){copy.disposeExport();throw e;}
+    }
+    disposeExport(){this.disposeScene();if(this.gl){this.gl.dispose();this.gl.forceContextLoss();}}
+    capture(out=document.createElement("canvas")){
+      if(out.width!==this.canvas.width)out.width=this.canvas.width;
+      if(out.height!==this.canvas.height)out.height=this.canvas.height;
+      const c=out.getContext("2d",{willReadFrequently:true});
       const g=c.createRadialGradient(out.width*.5,out.height*.34,0,out.width*.5,out.height*.4,out.width*.75);g.addColorStop(0,"#192c41");g.addColorStop(1,"#091321");c.fillStyle=g;c.fillRect(0,0,out.width,out.height);
-      if(this.spatial&&this.gl&&!this.glFailed)c.drawImage(this.glCanvas,0,0);c.drawImage(this.canvas,0,0);
+      if(this.spatial&&this.gl&&!this.glFailed)c.drawImage(this.glCanvas,0,0,out.width,out.height);c.drawImage(this.canvas,0,0);
       c.fillStyle="#e5f1ff";c.font="600 "+Math.round(14*this.dpr)+"px system-ui";c.fillText(this.data.title,16*this.dpr,24*this.dpr);
       c.fillStyle="#99adc2";c.font=Math.round(10*this.dpr)+"px system-ui";c.fillText("Maya Visualization Studio · "+this.data.origin,16*this.dpr,41*this.dpr);
-      return new Promise(resolve=>out.toBlob(resolve,"image/png"));
+      return out;
+    }
+    png(){const out=this.capture();return new Promise(resolve=>out.toBlob(resolve,"image/png"));
     }
   }
   window.MayaVizRenderer=Renderer;

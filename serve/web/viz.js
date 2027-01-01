@@ -4,7 +4,7 @@ import {vizPreferences} from "./viz-preferences.js";
 import {closeDialog, copyText, emit, openDialog, S} from "./state.js";
 import {focusInput, updateCtxMeter} from "./chats.js";
 
-const urls = ["three-vendor.min.js", "viz-schema.js", "viz-examples.js", "viz-charts.js", "viz-renderers.js", "viz-studio.js"]
+const urls = ["three-vendor.min.js", "viz-schema.js", "viz-examples.js", "viz-charts.js", "viz-gif.js", "viz-renderers.js", "viz-studio.js"]
   .map(file => new URL("./" + file, import.meta.url).href);
 const css = ["tokens.css", "viz-studio.css"].map(file => new URL("./" + file, import.meta.url).href);
 // The examples are small LLM tasks, not a copy of the potentially large built-in dataset.
@@ -48,7 +48,7 @@ export function createVisualizationFrame(source = null, {inline = false, example
   f.setAttribute("sandbox", "allow-scripts allow-downloads");
   f.setAttribute("allowfullscreen", "");
   // Explicit script/style allowlist, no network connections, no other frames or external assets.
-  // Download permission is required for the user-initiated local JSON/PNG exports.
+  // Download permission is required for the user-initiated local JSON/PNG/GIF exports.
   const csp = "default-src 'none'; script-src " + urls.join(" ") + "; style-src " + css.join(" ") +
     "; img-src data: blob:; connect-src 'none'; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'";
   const tags = urls.map(url => '<script defer src="' + esc(url) + '"></script>').join("");

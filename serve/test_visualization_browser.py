@@ -422,6 +422,7 @@ class VisualizationBrowser(unittest.TestCase):
                 inline = page.frame_locator("#answer .viz-host__frame")
                 expect(inline.locator("#sceneTitle")).to_have_text("Average temperature by city")
                 expect(inline.locator(".transport")).to_be_hidden()
+                expect(inline.locator("#exportGif")).to_be_hidden()
                 inline.locator("#fullscreenBtn").click()
                 expect(inline.locator("#sourceBtn")).to_be_visible()
                 inline.locator("#fullscreenBtn").click()
@@ -432,6 +433,98 @@ class VisualizationBrowser(unittest.TestCase):
                 expect(frame.locator(".transport")).to_be_hidden()
                 frame.locator("#nextSlide").click()
                 expect(frame.locator(".transport")).to_be_visible()
+                expect(frame.locator("#exportGif")).to_be_visible()
+                self.assertEqual(external, [])
+                self.assertEqual(errors, [])
+            finally:
+                browser.close()
+
+    def test_gif(self):
+        try:
+            from PIL import Image, ImageChops
+        except ImportError:
+            self.skipTest("GIF decoding test requires Pillow")
+        server = ThreadingHTTPServer(("127.0.0.1", 0), functools.partial(Handler, directory=str(WEB.parent)))
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        url = f"http://127.0.0.1:{server.server_port}/"
+        with sync_playwright() as pw:
+            exe = os.environ.get("MAYA_TEST_CHROMIUM")
+            browser = pw.chromium.launch(args=["--use-angle=swiftshader", "--enable-unsafe-swiftshader"], **({"executable_path": exe} if exe else {}))
+            try:
+                page = browser.new_page(viewport={"width": 1024, "height": 768}, accept_downloads=True, reduced_motion="reduce")
+                errors, external = [], []
+                page.on("pageerror", lambda e: errors.append(str(e)))
+                def confined(route):
+                    if route.request.url.startswith(url):
+                        route.continue_()
+                    else:
+                        external.append(route.request.url)
+                        route.abort()
+                page.route("**/*", confined)
+                page.goto(url)
+                page.wait_for_function("typeof window.paint === 'function'")
+                source = json.dumps({"version": 1, "type": "timeline", "title": "GIF timing",
+                                     "events": [{"id": "a", "label": "Test", "time": 0, "duration": 2}]})
+                page.evaluate("s=>window.paint(s)", chr(96)*3+"maya-viz"+chr(10)+source+chr(10)+chr(96)*3)
+                page.locator("[data-viz-source]").click()
+                frame = page.frame_locator("#answer .viz-host__frame")
+                expect(frame.locator("#exportGif")).to_be_visible()
+                expect(frame.locator("#play")).to_have_text("Play")
+                frame.locator("#scrub").evaluate("e=>{e.value=450;e.dispatchEvent(new Event('input',{bubbles:true}));}")
+                expect(frame.locator("#timeLabel")).to_have_text("0.9 s")
+                for speed, expected_ms in [("2", 1000), (".5", 4000)]:
+                    frame.locator("#speed").select_option(speed)
+                    with page.expect_download(timeout=60000) as dl:
+                        frame.locator("#exportGif").click()
+                    self.assertTrue(dl.value.suggested_filename.endswith(".gif"))
+                    with Image.open(dl.value.path()) as image:
+                        self.assertEqual(image.format, "GIF")
+                        self.assertEqual(image.info["loop"], 0)
+                        self.assertLessEqual(max(image.size), 800)
+                        self.assertGreater(image.n_frames, 1)
+                        self.assertLessEqual(image.n_frames, 160)
+                        first = image.convert("RGB")
+                        total = 0
+                        changed = False
+                        for i in range(image.n_frames):
+                            image.seek(i)
+                            total += image.info["duration"]
+                            changed |= ImageChops.difference(first, image.convert("RGB")).getbbox() is not None
+                        self.assertTrue(changed)
+                        self.assertEqual(total, expected_ms)
+                    expect(frame.locator("#play")).to_have_text("Play")
+                    expect(frame.locator("#timeLabel")).to_have_text("0.9 s")
+                frame.locator("#fullscreenBtn").click()
+                expect(frame.locator("#exportGif")).to_be_visible()
+                frame.locator("#fullscreenBtn").click()
+                expect(frame.locator("#exportGif")).to_be_visible()
+                # 3D capture, including WebGL, works without altering the live camera.
+                page.evaluate("window.studio(null)")
+                frame = page.frame_locator("#host .viz-host__frame")
+                frame.locator("#library button").filter(has_text="Spatial scene").click()
+                frame.locator("#orbit").click()
+                frame.locator("#speed").select_option("4")
+                with page.expect_download(timeout=60000) as dl:
+                    frame.locator("#exportGif").click()
+                with Image.open(dl.value.path()) as image:
+                    self.assertEqual(image.n_frames, 40)
+                    first = image.convert("RGB")
+                    image.seek(20)
+                    self.assertIsNotNone(ImageChops.difference(first, image.convert("RGB")).getbbox())
+                expect(frame.locator("#play")).to_have_text("Play")
+                expect(frame.locator("#orbit")).to_have_attribute("aria-pressed", "true")
+                # Export is cancellable, and static charts never offer GIF.
+                frame.locator("#speed").select_option(".25")
+                frame.locator("#exportGif").click()
+                expect(frame.locator("#exportGif")).to_have_text("Cancel GIF")
+                frame.locator("#exportGif").click()
+                expect(frame.locator("#exportGif")).to_have_text("GIF")
+                expect(frame.locator("#status")).to_have_text("GIF export cancelled")
+                frame.locator("#library button").filter(has_text="Bar chart").click()
+                expect(frame.locator("#exportGif")).to_be_hidden()
+                expect(frame.locator("#exportPng")).to_be_visible()
                 self.assertEqual(external, [])
                 self.assertEqual(errors, [])
             finally:

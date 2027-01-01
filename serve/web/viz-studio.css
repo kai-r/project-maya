@@ -17,7 +17,7 @@
 
 .transport .play{min-width:57px;font-size:12px;padding:7px 8px}
 #inspectBtn{display:none}
-.presenting .top-actions #fullscreenBtn:not([hidden]){display:inline-block}
+.presenting .top-actions #fullscreenBtn:not([hidden]),.presenting .top-actions #exportGif:not([hidden]){display:inline-block}
 @media(max-width:760px){
  #inspectBtn{display:inline-block}
  .show-inspector .right{display:block;position:absolute;right:0;top:52px;bottom:26px;width:min(250px,78vw);z-index:12;box-shadow:var(--st-shadow-pop)}
