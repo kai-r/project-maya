@@ -2,10 +2,12 @@
 
 A separate, local visualization and presentation engine. It does not replace the existing Markdown/HTML preview or Mermaid.
 Open **Settings → Appearance → Viz Examples** to explore the built-in scene library, or ask the chat model to visualize a process.
-Select a built-in example and choose **Copy prompt** to copy a small natural-language request, or **Use in chat** to add it to the current chat composer without sending it or replacing any existing draft.
+Select a built-in example and use the upper-right toolbar: choose **Copy prompt** to copy a small natural-language request, or **Use in chat** to add it to the current chat composer without sending it or replacing any existing draft.
 When visualizations are enabled, the web chat provides the model with a compact `maya-viz` schema in its system message (appended to existing chat instructions).
 Closed `maya-viz` JSON fences show source by default; incomplete fences remain code while streaming. Automatic rendering and animation playback are optional settings.
-**Visualize** opens the inline view and **Source** returns to the original JSON. The inline view has PNG export, GIF export for animated scenes, inspection and **Full screen** to expand to the workspace, including the editor, on browsers that support fullscreen.
+**Visualize** opens the inline view and **Source** returns to the original JSON. The inline view has PNG export, GIF export for animated scenes, inspection and **Full screen** to expand to the focused workspace, including the editor, on browsers that support fullscreen.
+The focused workspace contains only the current scene or presentation, its outline, inspector and export controls;
+the example library, import action and example prompt actions are available exclusively in Settings → Appearance → Viz Examples.
 The renderer is mounted only near the visible conversation, and unloaded when scrolled away; reopening a distant scene starts its camera and playback at defaults.
 Scroll normally through chat; use Ctrl + scroll or the zoom buttons to zoom an inline scene.
 No npm install, CDN, remote fonts, API key or engine restart is needed at runtime. External API clients are unchanged. Studio controls follow the host Maya light/dark theme and color scheme; the visualization viewport and data colors retain their independent palette.
@@ -27,7 +29,7 @@ No npm install, CDN, remote fonts, API key or engine restart is needed at runtim
   can also contain a small numerical calculation; the renderer computes each dot product and stable softmax locally. Charts
   expose numeric values, derived histogram counts, shares or box statistics in the inspector. Charts use Canvas, not WebGL;
   they have no animation or camera controls and are responsive to the viewport.
-- Source: edit and validate declarative JSON. Import a .json file; export a scene/presentation as normalized JSON or
+- Source: edit and validate declarative JSON. Import a .json file in Viz Examples; export a scene/presentation as normalized JSON or
   the visible scene as a PNG. PNG captures the viewport (including labels), not the surrounding controls.
   Validation reports independent errors together (up to 40 detailed entries), including field paths and slide numbers.
   If the only schema violations are positive finite link weights outside 0.1–5, Maya scales the scene's explicit

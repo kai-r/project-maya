@@ -60,10 +60,19 @@
 .viewtools select{padding:4px 5px;background:#242429eb;border-color:#45454f;color:#ececf1;font-size:11px;cursor:pointer}
 @media(max-width:760px){.viewtools select{font-size:10px;padding:3px 4px}}
 
-/* Prompt actions belong to the example library, not to an inline chat scene. */
-.example-actions:not([hidden]){display:flex;flex-wrap:wrap;gap:4px;flex:none}
-.example-actions button{flex:1;font-size:11px;padding:5px 6px}
-@media(max-width:460px){.example-actions:not([hidden]){margin-top:4px}.example-actions button{flex:0 1 auto}}
+/* Example actions follow the existing upper-right workspace toolbar. The
+   focused document retains the outline, but never contains library entries. */
+.example-actions:not([hidden]){display:flex;gap:6px;align-items:center;flex:none}
+.presenting .example-actions{display:none}
+@media(max-width:760px){
+  .examples-mode .top-actions{flex:1;min-width:0;flex-wrap:wrap;justify-content:flex-end}
+  .example-actions:not([hidden]){gap:4px}
+}
+@media(max-width:460px){
+  .examples-mode .brand{display:none}
+  .focused-mode .workspace{grid-template-rows:minmax(0,1fr)}
+  .focused-mode .left{display:none}
+}
 
 /* Charts have no animation or camera controls; preserve normal chat scrolling. */
 .chart-mode #canvas,.chart-mode #viewport:active #canvas{cursor:default}

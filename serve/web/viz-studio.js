@@ -5,21 +5,22 @@
   const $=id=>document.getElementById(id);
   // All markup below is static application UI. User/model strings are inserted only with textContent.
   document.body.innerHTML=`
-  <div id="studio">
+  <div id="studio" class="focused-mode">
     <header class="top">
       <div class="brand"><span class="brand-mark" aria-hidden="true">M</span><div><strong id="workspaceName">Visualization Studio</strong><small>Maya / workspace</small></div></div>
       <div class="doc"><span id="documentName">Untitled scene</span><span id="origin" class="tag">EXAMPLE</span></div>
-      <div class="top-actions"><button id="sourceBtn" title="Edit the scene's JSON">Source</button><button id="importBtn">Import</button><button id="exportJson">JSON</button><button id="exportPng">PNG</button><button id="exportGif" title="Export an animated GIF at the selected playback speed" hidden>GIF</button><button id="fullscreenBtn" hidden>Full screen</button><button id="presentBtn" class="primary">Present</button><input id="importFile" type="file" accept=".json,application/json" hidden></div>
-    </header>
-    <div class="workspace">
-      <aside class="left pane">
-        <div class="section-label">Scene library</div>
-        <nav id="library" aria-label="Scene library"></nav>
+      <div class="top-actions">
         <div id="exampleActions" class="example-actions" hidden>
           <button id="copyExamplePrompt" type="button" title="Copy this example's prompt to the clipboard">Copy prompt</button>
           <button id="useExamplePrompt" type="button" title="Add this example's prompt to your chat without sending it">Use in chat</button>
         </div>
-        <div class="rule"></div>
+        <button id="sourceBtn" title="Edit the scene's JSON">Source</button><button id="importBtn" hidden>Import</button><button id="exportJson">JSON</button><button id="exportPng">PNG</button><button id="exportGif" title="Export an animated GIF at the selected playback speed" hidden>GIF</button><button id="fullscreenBtn" hidden>Full screen</button><button id="presentBtn" class="primary">Present</button><input id="importFile" type="file" accept=".json,application/json" hidden></div>
+    </header>
+    <div class="workspace">
+      <aside class="left pane">
+        <div id="libraryHeading" class="section-label" hidden>Scene library</div>
+        <nav id="library" aria-label="Scene library" hidden></nav>
+        <div id="libraryRule" class="rule" hidden></div>
         <div class="section-label outline-title"><span>Scene outline</span><span id="outlineCount" class="subtle"></span></div>
         <input id="search" type="search" placeholder="Filter outline" aria-label="Filter outline">
         <div id="outline" role="list" aria-label="Scene outline"></div>
@@ -78,12 +79,17 @@
   function renderLibrary(){
     const nav=$("library");nav.replaceChildren();
     $("exampleActions").hidden=!exampleMode||activeKey==="custom";
+    // The Settings gallery is the only workspace that can browse examples.
+    // Even model-generated scenes marked origin:example are focused documents.
+    for(const id of ["libraryHeading","library","libraryRule","importBtn"])$(id).hidden=!exampleMode;
+    if(!exampleMode)return;
     const entries=customSource?[["custom","Custom scene","JSON"],...library]:library;
     for(const [key,title,type] of entries){if(key==="bar")nav.append(el("div","library-group","Charts"));const b=el("button","library-item");b.type="button";b.setAttribute("aria-current",String(key===activeKey));
       const icon=el("span","library-icon",({graph:"⌘",scene:"◇",vector:"✥",timeline:"≋",infrastructure:"▱",inference:"◈",presentation:"▤",bar:"▥",line:"⌁",scatter:"⋰",histogram:"▥",heatmap:"▦",pie:"◔",donut:"◉",box:"⊞",custom:"{ }"})[key]);icon.setAttribute("aria-hidden","true");
       const content=el("span","library-copy");content.append(el("strong","",title),el("small","",type));b.append(icon,content);b.addEventListener("click",()=>loadKey(key));nav.append(b);}
   }
   function loadKey(key){
+    if(!exampleMode)return;
     try{const text=key==="custom"?customSource:JSON.stringify(examples[key],null,2);setDocument(parse(text),text,key);}
     catch(e){showSourceError(e.message,key==="custom"?customSource:"");}
   }
@@ -137,7 +143,9 @@
     write("sceneStats",pairs.map(([k,v])=>v+" "+k.toLowerCase()).join(" · "));
   }
   function renderOutline(){
-    const out=$("outline");out.replaceChildren();const q=$("search").value.toLowerCase();
+    const out=$("outline");out.replaceChildren();
+    if(!active){write("outlineCount","0");return;}
+    const q=$("search").value.toLowerCase();
     const all=items().filter(n=>(n.label+" "+(n.kind||n.lane||"")).toLowerCase().includes(q));
     write("outlineCount",String(all.length));
     for(const item of all){
@@ -208,7 +216,7 @@
     st.progress=st.elapsed/duration();$("scrub").value=String(Math.round(st.progress*1000));write("timeLabel",st.elapsed.toFixed(1)+" "+(active.type==="timeline"?active.unit:"s"));
     r.draw(st);frameDirty=false;
   }
-  function openSource(){if(!doc)return;$("sourceText").value=source;$("sourceError").textContent="";$("sourcePanel").hidden=false;$("sourceText").focus();}
+  function openSource(){if(!doc&&!customSource)return;$("sourceText").value=doc?source:customSource;$("sourceError").textContent="";$("sourcePanel").hidden=false;$("sourceText").focus();}
   function showSourceError(message,text){$("sourceText").value=text;$("sourceError").textContent=message;$("sourcePanel").hidden=false;notice("Scene not applied");}
   function applySource(text){
     try{const result=parseWithRepair(text);customSource=result.source;setDocument(result.scene,result.source,"custom");notice(appliedNotice(result));}
@@ -283,7 +291,7 @@
   $("plane").addEventListener("change",e=>{st.plane=e.target.value;frameDirty=true;});
   $("spin").addEventListener("click",()=>{st.spin=!st.spin;setPressed("spin",st.spin);frameDirty=true;});
   $("zoomIn").addEventListener("click",()=>{r.magnify(1.18);frameDirty=true;});$("zoomOut").addEventListener("click",()=>{r.magnify(1/1.18);frameDirty=true;});
-  $("resetView").addEventListener("click",()=>{r.resetView();st.angle=0;st.spin=false;$("angle").value=0;write("angleValue","0°");setPressed("spin",false);frameDirty=true;});
+  $("resetView").addEventListener("click",()=>{if(!active)return;r.resetView();st.angle=0;st.spin=false;$("angle").value=0;write("angleValue","0°");setPressed("spin",false);frameDirty=true;});
   const view=$("viewport");let pointer=null;
   view.addEventListener("pointerdown",e=>{if(!active||e.target.closest("button,select")||e.button!==0)return;const rect=view.getBoundingClientRect();pointer={id:e.pointerId,x:e.clientX,y:e.clientY,moved:false,item:r.pick(e.clientX-rect.left,e.clientY-rect.top)};view.setPointerCapture(e.pointerId);});
   view.addEventListener("pointermove",e=>{if(!pointer){
@@ -301,7 +309,7 @@
     if(doc?.type==="presentation"&&e.key==="ArrowLeft")$("prevSlide").click();
   });
   new ResizeObserver(()=>{r.resize();frameDirty=true;}).observe(view);
-  r.resize();loadKey("graph");updatePlay();requestAnimationFrame(tick);
+  r.resize();updatePlay();requestAnimationFrame(tick);
   window.addEventListener("message",e=>{
     if(e.source!==parent)return;
     const applyTheme=()=>{
@@ -312,12 +320,18 @@
     if(e.data?.type==="maya-viz-theme"){if(initialReceived)applyTheme();return;}
     if(e.data?.type!=="maya-viz-open"||initialReceived)return;initialReceived=true;applyTheme();st.playing=e.data.autoplay===true&&!reduced;updatePlay();
     inline=e.data.inline===true;exampleMode=e.data.examples===true&&!inline&&typeof e.data.source!=="string";
-    if(exampleMode){write("workspaceName","Viz Examples");renderLibrary();}
+    $("studio").classList.toggle("focused-mode",!exampleMode);
+    $("studio").classList.toggle("examples-mode",exampleMode);
+    if(exampleMode){write("workspaceName","Viz Examples");loadKey("graph");}
     if(inline){setEmbedded(true);$("fullscreenBtn").hidden=false;write("viewHint","Drag to rotate · Ctrl + scroll to zoom");}
     if(typeof e.data.source==="string"){
       customSource=e.data.source;renderLibrary();
       try{const result=parseWithRepair(e.data.source);customSource=result.source;setDocument(result.scene,result.source,"custom");notice(appliedNotice(result));}
-      catch(err){cancelGif();$("exportGif").hidden=true;doc=null;active=null;r.disposeScene();write("sceneTitle","Invalid scene");write("sceneDescription","The provided JSON could not be rendered.");write("sceneStats","");r.begin();r.gl?.clear();showSourceError(err.message,e.data.source);}
+      catch(err){cancelGif();$("exportGif").hidden=true;doc=null;active=null;r.disposeScene();write("documentName","Invalid scene");write("origin","INVALID");write("sceneTitle","Invalid scene");write("sceneDescription","The provided JSON could not be rendered.");write("sceneStats","");r.begin();r.gl?.clear();showSourceError(err.message,e.data.source);}
+    }else if(!exampleMode){
+      // No document was supplied. Never substitute a bundled example.
+      write("sceneTitle","No scene");write("sceneDescription","Apply scene JSON to start.");
+      $("exportGif").hidden=true;showSourceError("Provide a scene in the editor.","");
     }
   });
   parent.postMessage({type:"maya-viz-ready"},"*");

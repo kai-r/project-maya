@@ -30,7 +30,7 @@ window.vizPrompt = visualizationSystem;
 const answer=document.querySelector("#answer"), host=document.querySelector("#host");
 window.paint=text=>patchHtml(answer,markdown(text));
 answer.addEventListener("click",onCodeClick);
-window.studio=source=>host.replaceChildren(createVisualizationFrame(source).node);
+window.studio=source=>host.replaceChildren(createVisualizationFrame(source,{examples:source===null}).node);
 </script></html>"""
 
 class Handler(SimpleHTTPRequestHandler):
@@ -94,8 +94,16 @@ class VisualizationBrowser(unittest.TestCase):
                 # Full screen opens the same frame's complete workspace (no separate Studio button).
                 inline.locator("#fullscreenBtn").click()
                 expect(inline.locator("#sourceBtn")).to_be_visible()
-                expect(inline.locator("#library")).to_be_visible()
+                expect(inline.locator("#library")).to_be_hidden()
+                expect(inline.locator("#library button")).to_have_count(0)
+                expect(inline.locator("#libraryHeading")).to_be_hidden()
                 expect(inline.locator("#exampleActions")).to_be_hidden()
+                expect(inline.locator("#importBtn")).to_be_hidden()
+                expect(inline.locator("#outline")).to_be_visible()
+                expect(inline.locator("#outline button")).to_have_count(2)
+                expect(inline.locator("#sceneTitle")).to_have_text("Imported graph")
+                expect(inline.locator("#exportPng")).to_be_visible()
+                expect(inline.locator("#exportGif")).to_be_visible()
                 inline.locator("#fullscreenBtn").click()
                 expect(inline.locator("#sourceBtn")).to_be_hidden()
                 self.assertEqual(inline.locator("#play").inner_text(), "Play")
@@ -143,6 +151,9 @@ class VisualizationBrowser(unittest.TestCase):
                 self.assertEqual(frame.locator(".top").evaluate("e=>getComputedStyle(e).backgroundColor"), "rgb(34, 34, 39)")
                 self.assertEqual(frame.locator(".left").evaluate("e=>getComputedStyle(e).backgroundColor"), "rgb(34, 34, 39)")
                 self.assertEqual(page.locator("#host .viz-host__frame").get_attribute("sandbox"), "allow-scripts allow-downloads")
+                expect(frame.locator("#library")).to_be_hidden()
+                expect(frame.locator("#library button")).to_have_count(0)
+                expect(frame.locator("#exampleActions")).to_be_hidden()
                 self.assertEqual(frame.locator("#outline script").count(), 0)
                 frame.locator(".outline-item").first.click()
                 self.assertIn("<script>", frame.locator("#inspector h3").inner_text())
@@ -153,6 +164,10 @@ class VisualizationBrowser(unittest.TestCase):
                 self.assertEqual(inline.locator("#sceneTitle").inner_text(), "Invalid scene")
                 page.evaluate("window.paint('No visualization')")
                 self.assertEqual(page.locator("#answer iframe").count(), 0)
+                # The bundled gallery is a separate workspace, not the imported document.
+                page.evaluate("window.studio(null)")
+                expect(frame.locator("#workspaceName")).to_have_text("Viz Examples")
+                expect(frame.locator("#library")).to_be_visible()
                 # Every renderer loads, with real 4D rotation and nearest-neighbor inspection.
                 for name, title in [
                     ("Flow graph", "Knowledge retrieval pipeline"),
@@ -430,6 +445,9 @@ class VisualizationBrowser(unittest.TestCase):
                 # Chart can also occur in a deck, and playback controls return for a normal graph.
                 page.evaluate("s=>window.studio(s)",frame.locator("#studio").evaluate("""e=>JSON.stringify({version:1,type:'presentation',title:'Mixed',scenes:[MayaVizExamples.bar,MayaVizExamples.graph]})"""))
                 expect(frame.locator("#sceneTitle")).to_have_text("Average temperature by city")
+                expect(frame.locator("#library button")).to_have_count(0)
+                expect(frame.locator("#exampleActions")).to_be_hidden()
+                expect(frame.locator("#slides")).to_be_visible()
                 expect(frame.locator(".transport")).to_be_hidden()
                 frame.locator("#nextSlide").click()
                 expect(frame.locator(".transport")).to_be_visible()
@@ -669,6 +687,10 @@ class VisualizationBrowser(unittest.TestCase):
                 expect(studio.locator("#play")).to_have_text("Pause")
                 expect(studio.locator("#workspaceName")).to_have_text("Viz Examples")
                 expect(studio.locator("#exampleActions")).to_be_visible()
+                expect(studio.locator(".top-actions #copyExamplePrompt")).to_be_visible()
+                expect(studio.locator(".top-actions #useExamplePrompt")).to_be_visible()
+                expect(studio.locator(".left #exampleActions")).to_have_count(0)
+                expect(studio.locator("#library")).to_be_visible()
                 # Each actual example exposes a corresponding small prompt. Clipboard
                 # operations originate in the parent, not in the opaque scene frame.
                 for label, keyword in [
