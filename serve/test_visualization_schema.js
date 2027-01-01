@@ -1,0 +1,111 @@
+// Optional, dependency-free schema and GIF timing regression tests.
+// Run: node --test serve/test_visualization_schema.js
+const assert=require("node:assert/strict");
+const {test}=require("node:test");
+global.window=global;
+require("./web/viz-schema.js");
+require("./web/viz-examples.js");
+require("./web/viz-gif.js");
+const schema=window.MayaVizSchema;
+
+function deck(){
+  return {version:1,type:"presentation",title:"Validation regression",scenes:[
+    {version:1,type:"chart",chart:"bar",title:"Files",unit:"file touches",labels:["A","B"],series:[{label:"Files",values:[23,8]}]},
+    {version:1,type:"chart",chart:"scatter",title:"Churn",series:[{label:"Files",values:[[23,10000],[8,500]]}]},
+    {version:1,type:"infrastructure",title:"Components",layers:[{id:"a",label:"Authors"},{id:"b",label:"Components"}],
+      nodes:[{id:"a",label:"Author",layer:"a"},{id:"b",label:"Component A",layer:"b"},{id:"c",label:"Component B",layer:"b"}],
+      links:[{from:"a",to:"b",label:"23 files",weight:23},{from:"a",to:"c",label:"8 files",weight:8}]},
+    {version:1,type:"timeline",title:"Lifecycle",unit:"days",events:[{id:"a",label:"PR",time:.25,duration:1.5}]}
+  ]};
+}
+const parse=x=>schema.parseWithRepair(JSON.stringify(x));
+const error=x=>{try{parse(x);assert.fail("Invalid scene accepted");}catch(e){if(e.code==="ERR_ASSERTION")throw e;return e.message;}};
+
+test("all four slides report independent field paths",()=>{
+  const d=deck();
+  d.scenes[0].unit="unit length is more than twenty-four characters";
+  d.scenes[1].series[0].values[1][1]="not numeric";
+  d.scenes[3].unit="a second overlong unit in the timeline";
+  const message=error(d);
+  for(const path of ["scenes[0].unit","scenes[1].series[0].values[1][1]","scenes[2].links[0].weight","scenes[2].links[1].weight","scenes[3].unit"]){
+    assert.ok(message.includes(path),message);
+  }
+  assert.ok(message.includes("Slide 3"),message);
+});
+test("only positive finite link styles are scaled, with source and observed values preserved",()=>{
+  const d=deck(),original=structuredClone(d);
+  assert.throws(()=>schema.normalize(d),/links\[0\].weight/);
+  assert.deepEqual(d,original);
+  const result=parse(d),corrected=JSON.parse(result.source);
+  assert.equal(result.weightRepairs,2);
+  assert.equal(corrected.scenes[2].links[0].weight,5);
+  assert.equal(corrected.scenes[2].links[1].weight,8/23*5);
+  for(const i of [0,1,3])assert.deepEqual(corrected.scenes[i],original.scenes[i]);
+  for(let i=0;i<2;i++)assert.equal(corrected.scenes[2].links[i].label,original.scenes[2].links[i].label);
+  assert.equal(schema.parseWithRepair(result.source).weightRepairs,0);
+  assert.deepEqual(d,original);
+  const small=deck();small.scenes[2].links[1].weight=.0001;
+  assert.equal(parse(small).scene.scenes[2].links[1].weight,.1);
+  for(const weight of [0,-1,"23",null]){
+    const bad=deck();bad.scenes[2].links[0].weight=weight;
+    assert.match(error(bad),/scenes\[2\].links\[0\].weight/);
+  }
+  const bad=deck();bad.scenes[2].links[0].to="unknown";
+  assert.match(error(bad),/Unknown or identical endpoints/);
+  const missing=deck();delete missing.scenes[2].links[1].weight;
+  assert.equal(parse(missing).scene.scenes[2].links[1].weight,1);
+  assert.match(error({...deck(),scenes:[deck()]}),/Nested presentations/);
+});
+test("examples and normalized data round-trip without repairs",()=>{
+  for(const example of Object.values(window.MayaVizExamples)){
+    const n=schema.normalize(example),r=parse(n);
+    assert.deepEqual(r.scene,n);
+    assert.equal(r.weightRepairs,0);
+  }
+  const raw=JSON.stringify(deck()).replace("23 files","23\tfiles");
+  const r=schema.parseWithRepair(raw);
+  assert.equal(r.repairs,1);
+  assert.equal(r.weightRepairs,2);
+  assert.equal(r.scene.scenes[2].links[0].label,"23\tfiles");
+  assert.throws(()=>schema.parseWithRepair(raw.slice(0,-1)),/Invalid JSON/);
+});
+test("diagnostics are bounded and invalid chart data is rejected",()=>{
+  const bad=deck();
+  bad.scenes[0].labels=Array.from({length:60},(_,i)=>"Label "+i);
+  bad.scenes[0].series[0].values=Array(60).fill("invalid");
+  const message=error(bad);
+  assert.equal(message.split("\n").length,41);
+  assert.match(message,/more validation errors/);
+  const chart={version:1,type:"chart",chart:"pie",title:"Bad share",labels:["a","b"],series:[{label:"Series",values:[1,-1]}]};
+  assert.match(error(chart),/nonnegative/);
+  assert.match(error({...chart,series:[{label:"Series",values:[0,0]}]}),/positive total/);
+});
+test("GIF speed, duration, sample and export limits",async()=>{
+  const gif=window.MayaVizGif;
+  for(const [speed,expected] of [[2,100],[.5,400]]){
+    const plan=gif.plan(2,speed);
+    assert.equal(plan.total,expected);
+    let delay=0;
+    for(let i=0;i<plan.frames;i++){
+      const sample=plan.sample(i);
+      assert.ok(sample.delay>0);
+      assert.ok(sample.elapsed<2);
+      delay+=sample.delay;
+    }
+    assert.equal(delay,expected);
+    const enc=new gif.Encoder(8,8);
+    const rgba=new Uint8Array(8*8*4);
+    for(let i=0;i<plan.frames;i++){
+      rgba.fill(i%2?255:0);
+      enc.frame(rgba,plan.sample(i).delay);
+    }
+    const bytes=new Uint8Array(await enc.finish().arrayBuffer());
+    assert.equal(Buffer.from(bytes.slice(0,6)).toString(),"GIF89a");
+    assert.equal(bytes.at(-1),0x3b);
+  }
+  const long=gif.plan(1000,.25);
+  assert.equal(long.frames,160);
+  assert.equal(long.total,6400);
+  assert.equal(long.clipped,true);
+  assert.throws(()=>new gif.Encoder(801,20));
+});

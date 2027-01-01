@@ -439,6 +439,92 @@ class VisualizationBrowser(unittest.TestCase):
             finally:
                 browser.close()
 
+    def test_schema_diagnostics_and_weight_repair(self):
+        server = ThreadingHTTPServer(("127.0.0.1", 0), functools.partial(Handler, directory=str(WEB.parent)))
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        url = f"http://127.0.0.1:{server.server_port}/"
+        with sync_playwright() as pw:
+            exe = os.environ.get("MAYA_TEST_CHROMIUM")
+            browser = pw.chromium.launch(args=["--use-angle=swiftshader", "--enable-unsafe-swiftshader"], **({"executable_path": exe} if exe else {}))
+            try:
+                page = browser.new_page(viewport={"width": 1100, "height": 850}, reduced_motion="reduce")
+                errors = []
+                page.on("pageerror", lambda e: errors.append(str(e)))
+                page.goto(url)
+                page.wait_for_function("typeof window.paint === 'function'")
+                prompt = page.evaluate("window.vizPrompt('')")
+                self.assertIn("0.1–5", prompt)
+                self.assertIn("max 24 chars", prompt)
+                deck = {"version": 1, "type": "presentation", "title": "Multi-scene validation",
+                        "scenes": [
+                            {"version": 1, "type": "chart", "chart": "bar", "title": "File counts",
+                             "unit": "a unit label exceeding twenty-four characters", "labels": ["A", "B"],
+                             "series": [{"label": "Counts", "values": [23, 8]}]},
+                            {"version": 1, "type": "chart", "chart": "scatter", "title": "Churn",
+                             "series": [{"label": "Files", "values": [[23, 10000], [8, 500]]}]},
+                            {"version": 1, "type": "infrastructure", "title": "Connections",
+                             "layers": [{"id": "a", "label": "Authors"}, {"id": "b", "label": "Components"}],
+                             "nodes": [{"id": "a", "label": "A", "layer": "a"},
+                                       {"id": "b", "label": "B", "layer": "b"},
+                                       {"id": "c", "label": "C", "layer": "b"}],
+                             "links": [{"from": "a", "to": "b", "label": "23 file touches", "weight": 23},
+                                       {"from": "a", "to": "c", "label": "8 file touches", "weight": 8}]},
+                            {"version": 1, "type": "timeline", "title": "Merge times", "unit": "elapsed days",
+                             "events": [{"id": "a", "label": "PR 1", "time": 0.25, "duration": 1.5}]}
+                        ]}
+                page.evaluate("s=>window.studio(s)", json.dumps(deck))
+                frame = page.frame_locator("#host .viz-host__frame")
+                expect(frame.locator("#sourceError")).to_contain_text("scenes[0].unit")
+                self.assertIn("Slide 3", frame.locator("#sourceError").inner_text())
+                self.assertIn("scenes[2].links[0].weight", frame.locator("#sourceError").inner_text())
+                self.assertIn("scenes[2].links[1].weight", frame.locator("#sourceError").inner_text())
+                expect(frame.locator("#sceneTitle")).to_have_text("Invalid scene")
+                deck["scenes"][0]["unit"] = "file touches"
+                frame.locator("#sourceText").fill(json.dumps(deck))
+                frame.locator("#applySource").click()
+                expect(frame.locator("#sceneTitle")).to_have_text("File counts")
+                expect(frame.locator("#status")).to_contain_text("scaled 2 visual link weight(s)")
+                # The stored source has the corrected style, but all observed values
+                # and labels are exactly as before. Valid scene round trips unchanged.
+                frame.locator("#sourceBtn").click()
+                corrected = json.loads(frame.locator("#sourceText").input_value())
+                self.assertEqual(corrected["scenes"][0], deck["scenes"][0])
+                self.assertEqual(corrected["scenes"][1], deck["scenes"][1])
+                self.assertEqual(corrected["scenes"][3], deck["scenes"][3])
+                links = corrected["scenes"][2]["links"]
+                self.assertEqual(links[0]["weight"], 5)
+                self.assertAlmostEqual(links[1]["weight"], 5*8/23)
+                self.assertEqual([link["label"] for link in links], ["23 file touches", "8 file touches"])
+                frame.locator("#closeSource").click()
+                frame.locator("#nextSlide").click()
+                frame.locator("#nextSlide").click()
+                expect(frame.locator("#sceneTitle")).to_have_text("Connections")
+                expect(frame.locator("#exportGif")).to_be_visible()
+                frame.locator("#nextSlide").click()
+                expect(frame.locator("#sceneTitle")).to_have_text("Merge times")
+                expect(frame.locator("#exportGif")).to_be_visible()
+                self.assertTrue(frame.locator("#studio").evaluate("""(e, deck)=>{
+                    const schema=MayaVizSchema,copy=()=>structuredClone(deck);
+                    const getError=x=>{try{schema.parseWithRepair(JSON.stringify(x));return '';}catch(e){return e.message;}};
+                    const bad=copy();bad.scenes[0].series[0].values[0]="23";
+                    if(!getError(bad).includes("scenes[0].series[0].values[0]"))return false;
+                    for(const weight of [0,-1,"23",null]){
+                        const x=copy();x.scenes[2].links[0].weight=weight;
+                        if(!getError(x).includes("scenes[2].links[0].weight"))return false;
+                    }
+                    const invalid=copy();invalid.scenes[2].links[0].to="missing";
+                    if(!getError(invalid).includes("scenes[2].links[0]"))return false;
+                    const tiny=copy();tiny.scenes[2].links[1].weight=.0001;
+                    if(schema.parseWithRepair(JSON.stringify(tiny)).scene.scenes[2].links[1].weight!==.1)return false;
+                    const ok=schema.parseWithRepair(JSON.stringify(deck));
+                    return ok.weightRepairs===2&&schema.parseWithRepair(ok.source).weightRepairs===0;
+                }""", deck))
+                self.assertEqual(errors, [])
+            finally:
+                browser.close()
+
     def test_gif(self):
         try:
             from PIL import Image, ImageChops

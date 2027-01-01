@@ -64,6 +64,12 @@
   const write=(id,value)=>{$(id).textContent=value;};
   const el=(tag,cls,text)=>{const x=document.createElement(tag);if(cls)x.className=cls;if(text!==undefined)x.textContent=text;return x;};
   const notice=message=>write("status",message);
+  function appliedNotice(result){
+    const details=[];
+    if(result.repairs)details.push("escaped "+result.repairs+" control character(s)");
+    if(result.weightRepairs)details.push("scaled "+result.weightRepairs+" visual link weight(s)");
+    return ["Scene applied",...details].join(" · ");
+  }
   const setPressed=(id,on)=>$(id).setAttribute("aria-pressed",String(on));
   const fmt=n=>Number(n.toFixed(3)).toString();
   function safeName(name){return (name.toLowerCase().replace(/[^a-z0-9_-]+/g,"-").replace(/^-+|-+$/g,"")||"maya-scene").slice(0,70);}
@@ -205,7 +211,7 @@
   function openSource(){if(!doc)return;$("sourceText").value=source;$("sourceError").textContent="";$("sourcePanel").hidden=false;$("sourceText").focus();}
   function showSourceError(message,text){$("sourceText").value=text;$("sourceError").textContent=message;$("sourcePanel").hidden=false;notice("Scene not applied");}
   function applySource(text){
-    try{const result=parseWithRepair(text);customSource=result.source;setDocument(result.scene,result.source,"custom");notice(result.repairs?"Scene applied · escaped "+result.repairs+" control character(s)":"Scene applied");}
+    try{const result=parseWithRepair(text);customSource=result.source;setDocument(result.scene,result.source,"custom");notice(appliedNotice(result));}
     catch(e){showSourceError(e.message,text);}
   }
   function examplePrompt(action){
@@ -310,7 +316,7 @@
     if(inline){setEmbedded(true);$("fullscreenBtn").hidden=false;write("viewHint","Drag to rotate · Ctrl + scroll to zoom");}
     if(typeof e.data.source==="string"){
       customSource=e.data.source;renderLibrary();
-      try{const result=parseWithRepair(e.data.source);customSource=result.source;setDocument(result.scene,result.source,"custom");notice(result.repairs?"Scene applied · escaped "+result.repairs+" control character(s)":"Scene applied");}
+      try{const result=parseWithRepair(e.data.source);customSource=result.source;setDocument(result.scene,result.source,"custom");notice(appliedNotice(result));}
       catch(err){cancelGif();$("exportGif").hidden=true;doc=null;active=null;r.disposeScene();write("sceneTitle","Invalid scene");write("sceneDescription","The provided JSON could not be rendered.");write("sceneStats","");r.begin();r.gl?.clear();showSourceError(err.message,e.data.source);}
     }
   });

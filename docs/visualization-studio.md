@@ -29,6 +29,12 @@ No npm install, CDN, remote fonts, API key or engine restart is needed at runtim
   they have no animation or camera controls and are responsive to the viewport.
 - Source: edit and validate declarative JSON. Import a .json file; export a scene/presentation as normalized JSON or
   the visible scene as a PNG. PNG captures the viewport (including labels), not the surrounding controls.
+  Validation reports independent errors together (up to 40 detailed entries), including field paths and slide numbers.
+  If the only schema violations are positive finite link weights outside 0.1–5, Maya scales the scene's explicit
+  weights together, with a minimum of 0.1 for visibility. The status reports the change and the editor/export
+  use the corrected weights; the original chat JSON remains unchanged. Nonpositive/non-numeric weights,
+  invalid endpoints, overlong units and other invalid data are not automatically repaired. Chart values,
+  labels and timeline data are never altered by this repair.
 - **GIF** appears beside PNG for animated scenes, including individual animated presentation slides.
   Choose the playback speed (0.25×–4×), then click GIF. Export starts at the beginning of the scene,
   retaining the current view, selection, orbit and W-spin settings, without moving the live playhead.
@@ -62,7 +68,7 @@ For animation, a link describes illustrative traffic; it does not prove traffic 
 Use `nodes` (1–96) and optional `links` (0–240). Each node has unique `id` and `label`, optional `kind`,
 `description`, `color` (#RRGGBB), `value` (text), and `position` ([x,y] for graph, [x,y,z] otherwise).
 Omit positions to use the default layout (automatic flow ranks with wrapped rows for 2D graphs). Links have `from` and `to` referencing existing node IDs,
-optional `label`, `color` and `weight` (0.1–5). Add `layers` with unique `id`, `label`, optional `color` for infrastructure;
+optional `label`, `color` and `weight` (0.1–5). Weight controls visual thickness, not raw measurement; preserve actual counts in labels or descriptions. Add `layers` with unique `id`, `label`, optional `color` for infrastructure;
 each node's `layer` refers to one of those IDs. Layer order is top to bottom, and layer assignment determines node Y.
 
 ```maya-viz
@@ -123,7 +129,7 @@ dimensions before importing; the engine does not silently reduce original high-d
 
 ### Timeline
 
-Set `unit` (default s) and `events` (1–120), each with `id`, `label`, `time` (nonnegative), optional `duration`,
+Set `unit` (max 24 characters, default s) and `events` (1–120), each with `id`, `label`, `time` (nonnegative), optional `duration`,
 `lane` (up to 16 distinct lanes), `color`, `description`. Coordinates are relative numeric time values, not absolute dates.
 A duration of zero is a milestone. A timeline's scrubber spans from zero through the latest event end.
 
@@ -160,7 +166,7 @@ copy a compact prompt, or insert that prompt in chat.
 | `box` | One or more series of raw samples | Linearly interpolated quartiles, median, 1.5×IQR whiskers to observed inliers, and outlier points |
 
 Every series has a unique `label`, `values`, and optional `color` (#RRGGBB). For categorical
-charts, `labels` must be unique. Optional `xLabel`, `yLabel`, and `unit` describe the axes/values.
+charts, `labels` must be unique. Optional `xLabel`, `yLabel` (max 80 characters), and `unit` (max 24 characters) describe the axes/values.
 Line charts use equally spaced categories; use scatter for numeric X coordinates. Histograms and box plots
 compute statistics from raw samples and do not require generated bin counts or quartiles. Identical observations
 get a small padded histogram domain. Pie/donut slices and heatmap cell colors are inferred from the data.
@@ -193,6 +199,14 @@ For live Qdrant/probability traces, add a separate authenticated server-side ada
 and keep the renderer isolated. No live data is fabricated by the examples.
 
 ## Tests
+
+Optional schema and GIF timing tests (Node.js, no browser or additional dependencies):
+
+```bash
+node --test serve/test_visualization_schema.js
+```
+
+Browser and actual canvas export tests:
 
 ```bash
 python -m pip install playwright
