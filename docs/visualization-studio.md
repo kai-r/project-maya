@@ -1,10 +1,11 @@
 # Maya Visualization Studio
 
 A separate, local visualization and presentation engine. It does not replace the existing Markdown/HTML preview or Mermaid.
-Open **Visualizations** in Maya's sidebar, select an example, or ask the chat model to visualize a process.
-The web chat provides the model with a compact `maya-viz` schema in its system message (appended to existing chat instructions).
-A closed `maya-viz` JSON fence automatically renders inline; incomplete fences remain code while streaming.
-**Source** toggles the original JSON, **Studio** opens the full editor, and the inline view has PNG export, inspection and full screen.
+Open **Settings → Appearance → Viz Examples** to explore the built-in scene library, or ask the chat model to visualize a process.
+Select a built-in example and choose **Copy prompt** to copy a small natural-language request, or **Use in chat** to add it to the current chat composer without sending it or replacing any existing draft.
+When visualizations are enabled, the web chat provides the model with a compact `maya-viz` schema in its system message (appended to existing chat instructions).
+Closed `maya-viz` JSON fences show source by default; incomplete fences remain code while streaming. Automatic rendering and animation playback are optional settings.
+**Visualize** opens the inline view and **Source** returns to the original JSON. The inline view has PNG export, inspection and **Full screen** to expand to the workspace, including the editor, on browsers that support fullscreen.
 The renderer is mounted only near the visible conversation, and unloaded when scrolled away; reopening a distant scene starts its camera and playback at defaults.
 Scroll normally through chat; use Ctrl + scroll or the zoom buttons to zoom an inline scene.
 No npm install, CDN, remote fonts, API key or engine restart is needed at runtime. External API clients are unchanged. Studio controls follow the host Maya light/dark theme and color scheme; the visualization viewport and data colors retain their independent palette.
@@ -128,8 +129,10 @@ uses an explicit resource allowlist, `connect-src 'none'`, no same-origin or top
 `allow-downloads` for user-initiated exports. The parent sends source as text through a source-checked handshake;
 schema validation constructs a bounded object and UI text is inserted as text, not executable markup. The source limit
 is 600,000 characters. This differs from the pre-existing arbitrary HTML preview: model-produced scene JSON never
-executes code, loads a URL, or obtains credentials. Heavy assets are loaded only when the Studio is opened and
-WebGL resources for a scene are disposed when switching scenes.
+executes code, loads a URL, or obtains credentials. Heavy assets are loaded only when a visualization is opened and
+WebGL resources for a scene are disposed when switching scenes. Example prompt actions are available only in the
+Settings example workspace: the frame sends a known example key, and the parent resolves the fixed prompt locally.
+The frame cannot supply arbitrary text for clipboard or chat insertion, and no example prompt is automatically sent.
 
 The renderer does not change the API server, model engine, weights, HTML preview or Mermaid renderer. The UI adds schema guidance to the outgoing chat system message (and includes it in context estimation); it does not change saved custom instructions.
 For live Qdrant/probability traces, add a separate authenticated server-side adapter that emits bounded scene snapshots,

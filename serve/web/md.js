@@ -2,7 +2,7 @@
 // syntax highlighter (no library), and the code blocks' buttons.  Streaming answers are patched in place (patchHtml).
 import {SPRITE, esc, download} from "./lib.js";
 import {copyText, openDialog} from "./state.js";
-import {openVisualization, mountInlineVisualizations, disposeInlineVisualizations, toggleInlineSource} from "./viz.js";
+import {mountInlineVisualizations, disposeInlineVisualizations, toggleInlineSource} from "./viz.js";
 
 import {vizPreferences} from "./viz-preferences.js";
 
@@ -100,7 +100,7 @@ export function codeBlock(lang, code, complete = true) {
   const prefs = vizPreferences();
   const viz = prefs.enabled && complete && l.toLowerCase() === "maya-viz";
   const auto = viz && prefs.autoRender;
-  const vizAction = viz ? `<button type="button" class="code__btn code__btn--label" data-viz-source aria-label="Toggle visualization" aria-pressed="${auto}">${ico("box")}<span>${auto ? "Source" : "Visualize"}</span></button><button type="button" class="code__btn code__btn--label" data-viz-open${auto ? "" : " hidden"} aria-label="Open full Visualization Studio" title="Open full Visualization Studio"><span>Studio</span></button>` : "";
+  const vizAction = viz ? `<button type="button" class="code__btn code__btn--label" data-viz-source aria-label="Toggle visualization" aria-pressed="${auto}">${ico("box")}<span>${auto ? "Source" : "Visualize"}</span></button>` : "";
   const actions = vizAction + (complete && isHtmlCode(l, code) ? btn("data-code-preview", "eye", "Preview this page") : "") +
     btn("data-code-wrap", "wrap", "Wrap long lines") + btn("data-code-download", "download", "Download as a file") +
     `<button type="button" class="code__btn code__btn--label" data-code-copy aria-label="Copy the code">${ico("copy")}<span>Copy</span></button>`;
@@ -232,13 +232,11 @@ function patchCode(a, b) {
 
 // ------------------------------------------------------------------ the code blocks' buttons (answers and Settings' examples)
 export function onCodeClick(e) {
-  const b = e.target.closest("[data-code-copy], [data-code-wrap], [data-code-download], [data-code-preview], [data-viz-open], [data-viz-source]");
+  const b = e.target.closest("[data-code-copy], [data-code-wrap], [data-code-download], [data-code-preview], [data-viz-source]");
   if (!b) return;
   const block = b.closest(".code"), code = block.querySelector("pre").textContent, lang = block.dataset.lang || "";
   if (b.hasAttribute("data-viz-source")) {
     toggleInlineSource(block);
-  } else if (b.hasAttribute("data-viz-open")) {
-    openVisualization(code);
   } else if (b.hasAttribute("data-code-copy")) {
     copyText(code, true);
     const use = b.querySelector("use"), label = b.querySelector("span");

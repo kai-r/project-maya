@@ -7,7 +7,7 @@
   document.body.innerHTML=`
   <div id="studio">
     <header class="top">
-      <div class="brand"><span class="brand-mark" aria-hidden="true">M</span><div><strong>Visualization Studio</strong><small>Maya / workspace</small></div></div>
+      <div class="brand"><span class="brand-mark" aria-hidden="true">M</span><div><strong id="workspaceName">Visualization Studio</strong><small>Maya / workspace</small></div></div>
       <div class="doc"><span id="documentName">Untitled scene</span><span id="origin" class="tag">EXAMPLE</span></div>
       <div class="top-actions"><button id="sourceBtn" title="Edit the scene's JSON">Source</button><button id="importBtn">Import</button><button id="exportJson">JSON</button><button id="exportPng">PNG</button><button id="fullscreenBtn" hidden>Full screen</button><button id="presentBtn" class="primary">Present</button><input id="importFile" type="file" accept=".json,application/json" hidden></div>
     </header>
@@ -15,6 +15,10 @@
       <aside class="left pane">
         <div class="section-label">Scene library</div>
         <nav id="library" aria-label="Scene library"></nav>
+        <div id="exampleActions" class="example-actions" hidden>
+          <button id="copyExamplePrompt" type="button" title="Copy this example's prompt to the clipboard">Copy prompt</button>
+          <button id="useExamplePrompt" type="button" title="Add this example's prompt to your chat without sending it">Use in chat</button>
+        </div>
         <div class="rule"></div>
         <div class="section-label outline-title"><span>Scene outline</span><span id="outlineCount" class="subtle"></span></div>
         <input id="search" type="search" placeholder="Filter outline" aria-label="Filter outline">
@@ -55,7 +59,7 @@
   let doc=null,active=null,page=0,activeKey="graph",source="",customSource="",selection=null,initialReceived=false;
   const reduced=matchMedia("(prefers-reduced-motion: reduce)").matches;
   let st={playing:false,orbit:false,spin:false,angle:0,plane:"xw",labels:"auto",speed:1,elapsed:0,progress:0,delta:0};
-  let frameDirty=true,presenting=false,lastTime=0,lastDraw=0,inline=false;
+  let frameDirty=true,presenting=false,lastTime=0,lastDraw=0,inline=false,exampleMode=false;
   const write=(id,value)=>{$(id).textContent=value;};
   const el=(tag,cls,text)=>{const x=document.createElement(tag);if(cls)x.className=cls;if(text!==undefined)x.textContent=text;return x;};
   const notice=message=>write("status",message);
@@ -66,6 +70,7 @@
   function labelText(title,value){const row=el("div","kv");row.append(el("span","",title),el("strong","",value));return row;}
   function renderLibrary(){
     const nav=$("library");nav.replaceChildren();
+    $("exampleActions").hidden=!exampleMode||activeKey==="custom";
     const entries=customSource?[["custom","Custom scene","JSON"],...library]:library;
     for(const [key,title,type] of entries){const b=el("button","library-item");b.type="button";b.setAttribute("aria-current",String(key===activeKey));
       const icon=el("span","library-icon",({graph:"⌘",scene:"◇",vector:"✥",timeline:"≋",infrastructure:"▱",inference:"◈",presentation:"▤",custom:"{ }"})[key]);icon.setAttribute("aria-hidden","true");
@@ -192,6 +197,11 @@
     try{const result=parseWithRepair(text);customSource=result.source;setDocument(result.scene,result.source,"custom");notice(result.repairs?"Scene applied · escaped "+result.repairs+" control character(s)":"Scene applied");}
     catch(e){showSourceError(e.message,text);}
   }
+  function examplePrompt(action){
+    if(exampleMode&&activeKey!=="custom")parent.postMessage({type:"maya-viz-example-prompt",key:activeKey,action},"*");
+  }
+  $("copyExamplePrompt").addEventListener("click",()=>examplePrompt("copy"));
+  $("useExamplePrompt").addEventListener("click",()=>examplePrompt("use"));
   $("sourceBtn").addEventListener("click",openSource);$("closeSource").addEventListener("click",()=>{$("sourcePanel").hidden=true;});
   $("restoreSource").addEventListener("click",()=>{$("sourceText").value=doc?source:customSource;$("sourceError").textContent="";});
   $("applySource").addEventListener("click",()=>applySource($("sourceText").value));
@@ -248,9 +258,12 @@
       document.documentElement.dataset.theme=e.data.theme==="light"?"light":"dark";
       document.documentElement.dataset.scheme=e.data.scheme==="violet"?"violet":"default";
     };
+    if(e.data?.type==="maya-viz-prompt-result"){if(exampleMode)notice(e.data.copied?"Example prompt copied":"Could not copy prompt — try Use in chat");return;}
     if(e.data?.type==="maya-viz-theme"){if(initialReceived)applyTheme();return;}
     if(e.data?.type!=="maya-viz-open"||initialReceived)return;initialReceived=true;applyTheme();st.playing=e.data.autoplay===true&&!reduced;updatePlay();
-    inline=e.data.inline===true; if(inline){setEmbedded(true);$("fullscreenBtn").hidden=false;write("viewHint","Drag to rotate · Ctrl + scroll to zoom");}
+    inline=e.data.inline===true;exampleMode=e.data.examples===true&&!inline&&typeof e.data.source!=="string";
+    if(exampleMode){write("workspaceName","Viz Examples");renderLibrary();}
+    if(inline){setEmbedded(true);$("fullscreenBtn").hidden=false;write("viewHint","Drag to rotate · Ctrl + scroll to zoom");}
     if(typeof e.data.source==="string"){
       customSource=e.data.source;renderLibrary();
       try{const result=parseWithRepair(e.data.source);customSource=result.source;setDocument(result.scene,result.source,"custom");notice(result.repairs?"Scene applied · escaped "+result.repairs+" control character(s)":"Scene applied");}

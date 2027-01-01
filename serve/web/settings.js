@@ -87,8 +87,8 @@ function General() {
         <${Switch} label="Render automatically" on=${viz.autoRender} disabled=${!viz.enabled} onChange=${v=>setViz("autoRender",v)}/><//>
       <${Row} label="Play animations automatically" sub="Otherwise scenes open paused.">
         <${Switch} label="Play animations automatically" on=${viz.autoplay} disabled=${!viz.enabled} onChange=${v=>setViz("autoplay",v)}/><//>
-      <${Row} label="Visualization Studio" sub="Open the scene library and import or edit JSON.">
-        <button type="button" class="btn btn--secondary btn--sm" disabled=${!viz.enabled} onClick=${()=>{S.settings=null;openVisualization();}}>Open Studio</button><//>
+      <${Row} label="Viz Examples" sub="Explore built-in visualizations and try their example prompts.">
+        <button type="button" class="btn btn--secondary btn--sm" disabled=${!viz.enabled} onClick=${()=>{S.settings=null;openVisualization();}}>Open examples</button><//>
     <//>
     ${isPhone() ? null   /* (a phone: Enter is a new line and there are no shortcuts to list) */
       : html`<${Group} cap="Keyboard shortcuts" cls="set-group--keys">

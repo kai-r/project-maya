@@ -59,3 +59,8 @@
 .viewtools{flex-wrap:wrap;justify-content:flex-end;max-width:calc(100% - 20px)}
 .viewtools select{padding:4px 5px;background:#242429eb;border-color:#45454f;color:#ececf1;font-size:11px;cursor:pointer}
 @media(max-width:760px){.viewtools select{font-size:10px;padding:3px 4px}}
+
+/* Prompt actions belong to the example library, not to an inline chat scene. */
+.example-actions:not([hidden]){display:flex;flex-wrap:wrap;gap:4px;flex:none}
+.example-actions button{flex:1;font-size:11px;padding:5px 6px}
+@media(max-width:460px){.example-actions:not([hidden]){margin-top:4px}.example-actions button{flex:0 1 auto}}

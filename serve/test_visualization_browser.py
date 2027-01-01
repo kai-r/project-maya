@@ -23,14 +23,13 @@ HARNESS = """<!doctype html><html data-theme="dark"><meta charset="utf-8">
 <div id="answer"></div><div id="host"></div><script type="module">
 import {markdown, patchHtml, onCodeClick} from "./web/md.js";
 import {createVisualizationFrame} from "./web/viz.js";
-import {S} from "./web/state.js";
 import {visualizationSystem} from "./web/viz-prompt.js";
 import {setVizPreference} from "./web/viz-preferences.js";
 window.vizPref = setVizPreference;
 window.vizPrompt = visualizationSystem;
 const answer=document.querySelector("#answer"), host=document.querySelector("#host");
 window.paint=text=>patchHtml(answer,markdown(text));
-answer.addEventListener("click",e=>{onCodeClick(e);if(e.target.closest("[data-viz-open]")&&S.dialog?.node)host.replaceChildren(S.dialog.node);});
+answer.addEventListener("click",onCodeClick);
 window.studio=source=>host.replaceChildren(createVisualizationFrame(source).node);
 </script></html>"""
 
@@ -80,10 +79,9 @@ class VisualizationBrowser(unittest.TestCase):
                 page.evaluate("s => window.paint('```maya-viz\\n'+s)", source)
                 self.assertEqual(page.locator("[data-viz-open]").count(), 0)
                 page.evaluate("s => window.paint('```maya-viz\\n'+s+'\\n```')", source)
-                self.assertEqual(page.locator("[data-viz-open]").count(), 1)
+                self.assertEqual(page.locator("[data-viz-open]").count(), 0)
                 self.assertEqual(page.locator("[data-mermaid-action]").count(), 0)
                 self.assertTrue(page.locator("#answer pre").is_visible())
-                self.assertFalse(page.locator("[data-viz-open]").is_visible())
                 self.assertEqual(page.locator("#answer iframe").count(), 0)
                 self.assertEqual(page.locator("[data-viz-source]").inner_text(), "Visualize")
                 page.locator("[data-viz-source]").click()
@@ -91,6 +89,15 @@ class VisualizationBrowser(unittest.TestCase):
                 inline.locator("#sceneTitle").get_by_text("Imported graph").wait_for()
                 self.assertTrue(inline.locator("#studio").evaluate("e=>e.classList.contains('embedded')"))
                 self.assertTrue(inline.locator("#fullscreenBtn").is_visible())
+                self.assertEqual(page.locator("[data-viz-open]").count(), 0)
+                self.assertFalse(inline.locator("#exampleActions").is_visible())
+                # Full screen opens the same frame's complete workspace (no separate Studio button).
+                inline.locator("#fullscreenBtn").click()
+                expect(inline.locator("#sourceBtn")).to_be_visible()
+                expect(inline.locator("#library")).to_be_visible()
+                expect(inline.locator("#exampleActions")).to_be_hidden()
+                inline.locator("#fullscreenBtn").click()
+                expect(inline.locator("#sourceBtn")).to_be_hidden()
                 self.assertEqual(inline.locator("#play").inner_text(), "Play")
                 self.assertEqual(page.locator("#answer pre").is_visible(), False)
                 self.assertEqual(page.locator("#answer .viz-host__frame").get_attribute("sandbox"), "allow-scripts allow-downloads")
@@ -130,7 +137,7 @@ class VisualizationBrowser(unittest.TestCase):
                 self.assertIn("maya-viz", page.evaluate("window.vizPrompt('')"))
                 if os.environ.get("MAYA_INLINE_SCREENSHOT"):
                     page.screenshot(path=os.environ["MAYA_INLINE_SCREENSHOT"])
-                page.locator("[data-viz-open]").click()
+                page.evaluate("s => window.studio(s)",source)
                 frame = page.frame_locator("#host .viz-host__frame")
                 frame.locator("#sceneTitle").get_by_text("Imported graph").wait_for()
                 self.assertEqual(frame.locator(".top").evaluate("e=>getComputedStyle(e).backgroundColor"), "rgb(34, 34, 39)")
@@ -331,10 +338,12 @@ class VisualizationBrowser(unittest.TestCase):
                     const {SettingsDialog}=await import('./web/settings.js');
                     const {S,useStore}=await import('./web/state.js');
                     const {DialogHost}=await import('./web/ui.js');
-                    const {apiMessages}=await import('./web/chats.js');
+                    const {apiMessages,newChatObj}=await import('./web/chats.js');
                     window.requestMessages=system=>apiMessages({system,messages:[]});
                     const root=document.createElement('div');document.body.append(root);
-                    S.settings='general';
+                    S.settings='general';S.current=newChatObj();
+                    window.vizState=()=>({draft:S.draft,view:S.view,busy:!!S.busy,messages:S.current.messages.length});
+                    window.prepareDraft=()=>{S.draft='Existing draft';S.view='monitor';};
                     function App(){useStore();return html`<div>${S.settings?html`<${SettingsDialog}/>`:null}<${DialogHost}/></div>`;}
                     render(html`<${App}/>`,root);
                 }""")
@@ -355,9 +364,48 @@ class VisualizationBrowser(unittest.TestCase):
                 play.click()
                 expect(auto).to_have_attribute("aria-checked", "true")
                 expect(play).to_have_attribute("aria-checked", "true")
-                page.get_by_role("button", name="Open Studio").click()
+                page.context.grant_permissions(["clipboard-read","clipboard-write"],origin=url.rstrip("/"))
+                page.get_by_role("button", name="Open examples").click()
+                expect(page.get_by_role("dialog",name="Viz Examples")).to_be_visible()
                 studio = page.frame_locator(".dialog .viz-host__frame")
                 expect(studio.locator("#play")).to_have_text("Pause")
+                expect(studio.locator("#workspaceName")).to_have_text("Viz Examples")
+                expect(studio.locator("#exampleActions")).to_be_visible()
+                # Each actual example exposes a corresponding small prompt. Clipboard
+                # operations originate in the parent, not in the opaque scene frame.
+                for label, keyword in [
+                    ("Flow graph","retrieval-augmented"),
+                    ("Spatial scene","GPU workers"),
+                    ("Vector space","four coordinates"),
+                    ("Timeline","Ansible deployment"),
+                    ("Infrastructure","Qdrant"),
+                    ("LLM inference","LM-head calculation"),
+                    ("Presentation","five-slide"),
+                ]:
+                    studio.locator("#library button").filter(has_text=label).click()
+                    studio.locator("#copyExamplePrompt").click()
+                    expect(studio.locator("#status")).to_have_text("Example prompt copied")
+                    # Focus the host before reading its clipboard (Chromium permission).
+                    page.locator(".dialog__close").focus()
+                    copied=page.evaluate("navigator.clipboard.readText()")
+                    self.assertIn(keyword,copied)
+                    self.assertIn("maya-viz",copied)
+                self.assertEqual(page.evaluate("window.vizState().messages"),0)
+                # A forged or unknown example key must not change the draft.
+                studio.locator("#copyExamplePrompt").evaluate("""e=>parent.postMessage({type:'maya-viz-example-prompt',key:'__proto__',action:'use'},'*')""")
+                page.wait_for_timeout(100)
+                expect(page.get_by_role("dialog",name="Viz Examples")).to_be_visible()
+                self.assertEqual(page.evaluate("window.vizState().draft"),"")
+                page.evaluate("window.prepareDraft()")
+                studio.locator("#library button").filter(has_text="Timeline").click()
+                studio.locator("#useExamplePrompt").click()
+                expect(page.get_by_role("dialog",name="Viz Examples")).to_be_hidden()
+                state=page.evaluate("window.vizState()")
+                self.assertTrue(state["draft"].startswith("Existing draft\n\nCreate a timeline"))
+                self.assertIn("Ansible deployment",state["draft"])
+                self.assertEqual(state["view"],"chat")
+                self.assertFalse(state["busy"])
+                self.assertEqual(state["messages"],0)
                 self.assertIn("maya-viz",page.evaluate("window.requestMessages('')[0].content"))
                 self.assertEqual(errors,[])
                 page.reload()
@@ -368,5 +416,6 @@ class VisualizationBrowser(unittest.TestCase):
                 inline = page.frame_locator("#answer iframe")
                 expect(inline.locator("#sceneTitle")).to_have_text("Auto preferences")
                 expect(inline.locator("#play")).to_have_text("Pause")
+                self.assertEqual(page.locator("[data-viz-open]").count(), 0)
             finally:
                 browser.close()
