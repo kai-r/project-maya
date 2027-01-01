@@ -1,7 +1,7 @@
 /* Studio UI, inside Maya's opaque, network-restricted renderer frame. */
 (() => {
   "use strict";
-  const {parse,normalize,limits}=MayaVizSchema, examples=MayaVizExamples;
+  const {parse,parseWithRepair,normalize,limits}=MayaVizSchema, examples=MayaVizExamples;
   const $=id=>document.getElementById(id);
   // All markup below is static application UI. User/model strings are inserted only with textContent.
   document.body.innerHTML=`
@@ -54,7 +54,7 @@
   const r=new MayaVizRenderer($("viewport"),$("webgl"),$("canvas"));
   let doc=null,active=null,page=0,activeKey="graph",source="",customSource="",selection=null,initialReceived=false;
   const reduced=matchMedia("(prefers-reduced-motion: reduce)").matches;
-  let st={playing:!reduced,orbit:false,spin:false,angle:0,plane:"xw",labels:"auto",speed:1,elapsed:0,progress:0,delta:0};
+  let st={playing:false,orbit:false,spin:false,angle:0,plane:"xw",labels:"auto",speed:1,elapsed:0,progress:0,delta:0};
   let frameDirty=true,presenting=false,lastTime=0,lastDraw=0,inline=false;
   const write=(id,value)=>{$(id).textContent=value;};
   const el=(tag,cls,text)=>{const x=document.createElement(tag);if(cls)x.className=cls;if(text!==undefined)x.textContent=text;return x;};
@@ -96,7 +96,7 @@
     write("renderMode",r.spatial?(r.glFailed?"Canvas fallback":"WebGL"):"Canvas");
     write("viewHint",inline&&active.type!=="timeline"?"Drag to rotate/pan · Ctrl + scroll to zoom":active.type==="timeline"?"Scrub the playhead · select an event":r.spatial?"Drag to orbit · scroll to zoom · select objects":"Drag to pan · scroll to zoom · select nodes");
     buildLegend();renderSummary();$("search").value="";renderOutline();renderInspector();
-    if(active.origin==="example"&&active.type==="vector")select(active.points[0]);
+    if(active.origin==="example"&&active.type==="vector"&&!active.links.length)select(active.points[0]);
     if(active.origin==="example"&&active.type==="inference")select(active.nodes[active.nodes.length-1]);
     notice("Ready");frameDirty=true;
   }
@@ -108,7 +108,7 @@
   }
   function items(){return active.type==="vector"?active.clusters:active.type==="timeline"?active.events:active.nodes;}
   function summaryMetrics(){
-    if(active.type==="vector")return [["Vectors",active.points.length.toLocaleString()],["Clusters",active.clusters.length],["Dimensions",active.dimensions]];
+    if(active.type==="vector")return [["Vectors",active.points.length.toLocaleString()],["Clusters",active.clusters.length],["Dimensions",active.dimensions],...(active.links.length?[["Provided links",active.links.length]]:[])];
     if(active.type==="timeline")return [["Events",active.events.length],["Lanes",new Set(active.events.map(e=>e.lane)).size],["Duration",fmt(duration())+" "+active.unit]];
     return [["Nodes",active.nodes.length],["Links",active.links.length],...(active.layers.length?[["Layers",active.layers.length]]:[])];
   }
@@ -136,7 +136,13 @@
     if(active.type==="vector"){
       if(selection.position){
         const names=["X","Y","Z","W"];selection.position.forEach((n,i)=>out.append(labelText(names[i],fmt(n))));
-        const cl=active.clusters.find(c=>c.id===selection.cluster);out.append(labelText("Cluster",cl.label),el("h4","", "Nearest neighbors · "+active.dimensions+"D"));
+        const cl=active.clusters.find(c=>c.id===selection.cluster);out.append(labelText("Cluster",cl.label));
+        const supplied=active.links.filter(l=>l.from===selection.id||l.to===selection.id);
+        if(supplied.length){out.append(el("h4","","Provided connections"));for(const l of supplied){
+          const target=active.points.find(p=>p.id===(l.from===selection.id?l.to:l.from));
+          const b=el("button","neighbor");b.append(el("span","",target.label||target.id),el("strong","",l.label||"Link"));b.addEventListener("click",()=>select(target));out.append(b);
+        }}
+        out.append(el("h4","","Nearest neighbors · "+active.dimensions+"D"),el("small","muted","Calculated Euclidean distances from the supplied coordinates."));
         for(const n of r.neighbors){const button=el("button","neighbor");button.append(el("span","",n.point.label||n.point.id),el("strong","",fmt(n.distance)));button.addEventListener("click",()=>select(n.point));out.append(button);}
       }else{
         const points=active.points.filter(p=>p.cluster===selection.id);out.append(labelText("Points",String(points.length)),labelText("Dimensions",String(active.dimensions)));
@@ -183,7 +189,7 @@
   function openSource(){if(!doc)return;$("sourceText").value=source;$("sourceError").textContent="";$("sourcePanel").hidden=false;$("sourceText").focus();}
   function showSourceError(message,text){$("sourceText").value=text;$("sourceError").textContent=message;$("sourcePanel").hidden=false;notice("Scene not applied");}
   function applySource(text){
-    try{const next=parse(text);customSource=text;setDocument(next,text,"custom");notice("Scene applied");}
+    try{const result=parseWithRepair(text);customSource=result.source;setDocument(result.scene,result.source,"custom");notice(result.repairs?"Scene applied · escaped "+result.repairs+" control character(s)":"Scene applied");}
     catch(e){showSourceError(e.message,text);}
   }
   $("sourceBtn").addEventListener("click",openSource);$("closeSource").addEventListener("click",()=>{$("sourcePanel").hidden=true;});
@@ -221,7 +227,7 @@
   const view=$("viewport");let pointer=null;
   view.addEventListener("pointerdown",e=>{if(!active||e.target.closest("button,select")||e.button!==0)return;const rect=view.getBoundingClientRect();pointer={id:e.pointerId,x:e.clientX,y:e.clientY,moved:false,item:r.pick(e.clientX-rect.left,e.clientY-rect.top)};view.setPointerCapture(e.pointerId);});
   view.addEventListener("pointermove",e=>{if(!pointer){
-    if(r.spatial&&e.pointerType==="mouse"){
+    if(active&&e.pointerType==="mouse"){
       const rect=view.getBoundingClientRect(),item=e.target.closest(".viewtools")?null:r.pick(e.clientX-rect.left,e.clientY-rect.top);
       if(item!==r.hover){r.hover=item;frameDirty=true;}
     }return;
@@ -243,11 +249,11 @@
       document.documentElement.dataset.scheme=e.data.scheme==="violet"?"violet":"default";
     };
     if(e.data?.type==="maya-viz-theme"){if(initialReceived)applyTheme();return;}
-    if(e.data?.type!=="maya-viz-open"||initialReceived)return;initialReceived=true;applyTheme();
+    if(e.data?.type!=="maya-viz-open"||initialReceived)return;initialReceived=true;applyTheme();st.playing=e.data.autoplay===true&&!reduced;updatePlay();
     inline=e.data.inline===true; if(inline){setEmbedded(true);$("fullscreenBtn").hidden=false;write("viewHint","Drag to rotate · Ctrl + scroll to zoom");}
     if(typeof e.data.source==="string"){
       customSource=e.data.source;renderLibrary();
-      try{setDocument(parse(e.data.source),e.data.source,"custom");notice("Scene applied");}
+      try{const result=parseWithRepair(e.data.source);customSource=result.source;setDocument(result.scene,result.source,"custom");notice(result.repairs?"Scene applied · escaped "+result.repairs+" control character(s)":"Scene applied");}
       catch(err){doc=null;active=null;r.disposeScene();write("sceneTitle","Invalid scene");write("sceneDescription","The provided JSON could not be rendered.");write("sceneStats","");r.begin();r.gl?.clear();showSourceError(err.message,e.data.source);}
     }
   });

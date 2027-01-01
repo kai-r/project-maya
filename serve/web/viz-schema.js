@@ -47,7 +47,8 @@
         if (!clusters.has(p.cluster)) fail("Point " + i + " has an unknown cluster.");
         return {id:id(p.id,"point.id"),cluster:p.cluster,position:coord(p.position,out.dimensions,"point.position"),label:str(p.label,"point.label",100,"")};
       });
-      unique(out.points,"points");
+      const pointIds=unique(out.points,"points");
+      out.links=normalizeLinks(s.links,pointIds);
       return out;
     }
     if (s.type === "timeline") {
@@ -91,19 +92,42 @@
       return node;
     });
     const nodeIds=unique(out.nodes,"nodes");
-    out.links=arr(s.links===undefined?[]:s.links,limits.links,"links").map((l,i)=>{
+    out.links=normalizeLinks(s.links,nodeIds);
+    return out;
+  }
+  function normalizeLinks(links,nodeIds){
+    return arr(links===undefined?[]:links,limits.links,"links").map((l,i)=>{
       l=obj(l,"link");
       if(!nodeIds.has(l.from)||!nodeIds.has(l.to)||l.from===l.to)fail("Unknown or identical endpoints on link " + i);
       return {from:l.from,to:l.to,label:str(l.label,"link.label",100,""),color:color(l.color,"#6584a4","link.color"),
         weight:num(l.weight,"link.weight",0.1,5,1)};
     });
-    return out;
   }
-  function parse(source) {
+  // Repair only literal control characters inside JSON strings. Never guess
+  // missing quotes, delimiters, endpoints or other model-generated data.
+  function parseWithRepair(source) {
     if(typeof source!=="string"||source.length>limits.source)fail("Scene source is too large (600 KB limit).");
-    let raw;try{raw=JSON.parse(source);}catch(e){fail("Invalid JSON: "+e.message);}
-    return normalize(raw);
+    let raw,repairs=0,text=source;
+    try{raw=JSON.parse(source);}catch(original){
+      let quoted=false,escaped=false,parts=[],start=0;
+      for(let i=0;i<source.length;i++){
+        const ch=source[i];
+        if(escaped){escaped=false;continue;}
+        if(quoted&&ch==="\\"){escaped=true;continue;}
+        if(ch==='"'){quoted=!quoted;continue;}
+        if(quoted&&ch.charCodeAt(0)<32){
+          parts.push(source.slice(start,i),JSON.stringify(ch).slice(1,-1));
+          start=i+1;repairs++;
+        }
+      }
+      if(!repairs)fail("Invalid JSON: "+original.message);
+      text=parts.join("")+source.slice(start);
+      if(text.length>limits.source)fail("Repaired source is too large.");
+      try{raw=JSON.parse(text);}catch(e){fail("Invalid JSON: "+e.message);}
+    }
+    return {scene:normalize(raw),source:text,repairs};
   }
+  function parse(source){return parseWithRepair(source).scene;}
   // Stable softmax of actual dot products; no pretend model execution.
   function calculate(calc){
     const rows=calc.weights.map(row=>{const products=row.values.map((w,i)=>w*calc.input[i]);const logit=products.reduce((a,b)=>a+b,row.bias);return {...row,products,logit};});
@@ -111,5 +135,5 @@
     const normalizer=rows.reduce((sum,r)=>sum+Math.exp(r.logit/calc.temperature-max),0);
     return rows.map(r=>({...r,probability:Math.exp(r.logit/calc.temperature-max)/normalizer})).sort((a,b)=>b.probability-a.probability);
   }
-  window.MayaVizSchema = Object.freeze({parse,normalize,calculate,types,limits,palette});
+  window.MayaVizSchema = Object.freeze({parse,parseWithRepair,normalize,calculate,types,limits,palette});
 })();

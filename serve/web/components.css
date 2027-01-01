@@ -235,18 +235,18 @@ a:hover { color: var(--st-ink); }
 }
 
 /* Completed maya-viz fences render in the conversation; raw JSON is available via Source. */
-.code--viz pre[hidden], .viz-inline-slot[hidden] { display:none; }
+.code--viz [data-viz-open][hidden], .code--viz pre[hidden], .viz-inline-slot[hidden] { display:none; }
 .viz-inline-slot { height:clamp(380px, 57vh, 590px); background:var(--st-bg); }
 .viz-host--inline { height:100%; min-height:0; border:0; border-radius:0; }
 @media(max-width:600px) {
   .viz-inline-slot { height:440px; }
   .code--viz .code__head { padding-left:8px; }
   .code--viz .code__btn { padding:0 4px; min-width:22px; }
-  .code--viz .code__btn[data-code-wrap] { display:none; }
+  .code--viz:has(pre[hidden]) .code__btn[data-code-wrap] { display:none; }
 }
 
-.code--viz { background:var(--st-surface); }
-.code--viz .code__head { background:var(--st-surface); color:var(--st-ink-muted); }
+.code--viz:has(pre[hidden]) { background:var(--st-surface); }
+.code--viz:has(pre[hidden]) .code__head { background:var(--st-surface); color:var(--st-ink-muted); }
 .code--viz .code__btn { color:var(--st-ink-muted); }
 .code--viz .code__btn:hover, .code--viz .code__btn[aria-pressed="true"] { background:var(--st-fill-hover); color:var(--st-ink); }
 .code--viz pre { background:var(--st-code-bg); color:var(--st-code-ink); }

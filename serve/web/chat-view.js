@@ -8,6 +8,7 @@ import {mcpOn} from "./server.js";
 import {addFiles, cancelEdit, chatView, ctxMeter, editMessage, focusInput, levelLeftAtDefault, newChat, painters,
         regenerate, removeAttachment, scrollDown, send, setThinking, stopAnswer, thinkingOf, updateCtxMeter} from "./chats.js";
 import {markdown, onCodeClick, patchHtml, streamingMarkdown} from "./md.js";
+import {vizPreferences} from "./viz-preferences.js";
 import {disposeInlineVisualizations} from "./viz.js";
 import {ChatMenuItems, openSettings, setSide, showView, status, usd} from "./sidebar.js";
 import {MS, loadModels} from "./models.js";
@@ -199,7 +200,7 @@ class Answer extends Component {
     if (!this.base) return;
     const streaming = !!S.busy && S.busy.msg === m;
     const sig = [m.text.length, (m.reasoning || "").length, (m.tools || []).map((t) => `${t.state}${t.open ? 1 : 0}${t.result != null ? 1 : 0}`).join(),
-                 m.error, m.meta, m.stopped, streaming, last, !!S.busy, P.show].join("|");
+                 m.error, m.meta, m.stopped, streaming, last, !!S.busy, P.show, vizPreferences().enabled, vizPreferences().autoRender].join("|");
     if (!force && sig === this.sig) return;
     this.sig = sig;
     const det = this.det;

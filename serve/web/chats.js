@@ -237,7 +237,8 @@ export function userText(m) {
 // `light`: pictures as placeholders (the context meter's count needs only where they are)
 export function apiMessages(chat, msgs = chat.messages, light = false) {
   const out = [];
-  out.push({role: "system", content: visualizationSystem(chat.system)});
+  const system = visualizationSystem(chat.system);
+  if (system) out.push({role: "system", content: system});
   for (const m of msgs) {
     if (m.role === "user") {
       const imgs = (m.images || []).filter((i) => i.url);

@@ -12,19 +12,21 @@ import threading
 import unittest
 
 try:
-    from playwright.sync_api import sync_playwright
+    from playwright.sync_api import sync_playwright, expect
 except ImportError:
     sync_playwright = None
 
 WEB = Path(__file__).resolve().parent / "web"
 HARNESS = """<!doctype html><html data-theme="dark"><meta charset="utf-8">
 <link rel="stylesheet" href="web/tokens.css"><link rel="stylesheet" href="web/components.css">
-<style>body{margin:0}#answer{max-width:768px;margin:auto}#host{height:90vh}.viz-host{height:100%}</style>
+<style>html,body{margin:0;height:auto;overflow:visible}#answer{max-width:768px;margin:auto}#host{height:90vh}.viz-host{height:100%}</style>
 <div id="answer"></div><div id="host"></div><script type="module">
 import {markdown, patchHtml, onCodeClick} from "./web/md.js";
 import {createVisualizationFrame} from "./web/viz.js";
 import {S} from "./web/state.js";
 import {visualizationSystem} from "./web/viz-prompt.js";
+import {setVizPreference} from "./web/viz-preferences.js";
+window.vizPref = setVizPreference;
 window.vizPrompt = visualizationSystem;
 const answer=document.querySelector("#answer"), host=document.querySelector("#host");
 window.paint=text=>patchHtml(answer,markdown(text));
@@ -80,10 +82,16 @@ class VisualizationBrowser(unittest.TestCase):
                 page.evaluate("s => window.paint('```maya-viz\\n'+s+'\\n```')", source)
                 self.assertEqual(page.locator("[data-viz-open]").count(), 1)
                 self.assertEqual(page.locator("[data-mermaid-action]").count(), 0)
+                self.assertTrue(page.locator("#answer pre").is_visible())
+                self.assertFalse(page.locator("[data-viz-open]").is_visible())
+                self.assertEqual(page.locator("#answer iframe").count(), 0)
+                self.assertEqual(page.locator("[data-viz-source]").inner_text(), "Visualize")
+                page.locator("[data-viz-source]").click()
                 inline = page.frame_locator("#answer .viz-host__frame")
                 inline.locator("#sceneTitle").get_by_text("Imported graph").wait_for()
                 self.assertTrue(inline.locator("#studio").evaluate("e=>e.classList.contains('embedded')"))
                 self.assertTrue(inline.locator("#fullscreenBtn").is_visible())
+                self.assertEqual(inline.locator("#play").inner_text(), "Play")
                 self.assertEqual(page.locator("#answer pre").is_visible(), False)
                 self.assertEqual(page.locator("#answer .viz-host__frame").get_attribute("sandbox"), "allow-scripts allow-downloads")
                 # Studio chrome inherits Maya theme tokens without changing the visualization's canvas palette.
@@ -111,11 +119,12 @@ class VisualizationBrowser(unittest.TestCase):
                 page.locator("[data-viz-source]").click()
                 inline.locator("#sceneTitle").get_by_text("Imported graph").wait_for()
                 # Leaving the viewport releases the iframe/WebGL resources; returning restores the original source.
-                page.evaluate("document.activeElement.blur(); document.querySelector('#host').style.height='2000px'")
-                page.evaluate("window.scrollTo(0, document.documentElement.scrollHeight)")
-                page.wait_for_function("document.querySelector('[data-viz-slot]').getBoundingClientRect().bottom < -160")
+                # Translate the answer out of the viewport rather than relying on
+                # browser scroll anchoring, which can move the test back to a focused button.
+                page.evaluate("document.activeElement.blur(); document.querySelector('#answer').style.transform='translateY(3000px)'")
+                page.wait_for_function("document.querySelector('[data-viz-slot]').getBoundingClientRect().top > innerHeight + 160")
                 page.locator("#answer iframe").wait_for(state="detached")
-                page.evaluate("document.querySelector('#host').style.height=''; window.scrollTo(0,0)")
+                page.evaluate("document.querySelector('#answer').style.transform=''; window.scrollTo(0,0)")
                 inline.locator("#sceneTitle").get_by_text("Imported graph").wait_for()
                 self.assertIn("Existing instructions", page.evaluate("window.vizPrompt('Existing instructions')"))
                 self.assertIn("maya-viz", page.evaluate("window.vizPrompt('')"))
@@ -132,6 +141,7 @@ class VisualizationBrowser(unittest.TestCase):
                 self.assertIn("<script>", frame.locator("#inspector h3").inner_text())
                 # Invalid model-generated JSON must not silently display a built-in example.
                 page.evaluate("window.paint('```maya-viz\\n{bad}\\n```')")
+                page.locator("[data-viz-source]").click()
                 inline.locator("#sourceError").get_by_text("Invalid JSON", exact=False).wait_for()
                 self.assertEqual(inline.locator("#sceneTitle").inner_text(), "Invalid scene")
                 page.evaluate("window.paint('No visualization')")
@@ -210,6 +220,29 @@ class VisualizationBrowser(unittest.TestCase):
                            Math.abs(renderer.neighbors[0].distance-want)<1e-8 && Math.abs(sum-1)<1e-12 &&
                            Math.abs(calc[0].logit-2.55)<1e-10;
                 }"""))
+                # Repair only control characters inside a string, preserving all data.
+                self.assertTrue(frame.locator("#studio").evaluate("""(e, source) => {
+                    const raw=source.replace('Target','Target'+String.fromCharCode(9)+'node');
+                    const repaired=MayaVizSchema.parseWithRepair(raw);
+                    if(repaired.repairs!==1||repaired.scene.nodes[1].label!=='Target'+String.fromCharCode(9)+'node')return false;
+                    if(MayaVizSchema.parseWithRepair(source).repairs!==0)return false;
+                    for(const bad of [raw.slice(0,-1),source.replace('"from": "a"','"from": "missing"')]){
+                        try{MayaVizSchema.parseWithRepair(bad);return false;}catch{}
+                    }
+                    const vector=structuredClone(MayaVizExamples.vector);
+                    vector.links=[{from:vector.points[0].id,to:vector.points[1].id}];
+                    const valid=MayaVizSchema.normalize(vector);
+                    if(valid.links.length!==1)return false;
+                    vector.links[0].to='missing';
+                    try{MayaVizSchema.normalize(vector);return false;}catch{}
+                    return true;
+                }""",source))
+                page.evaluate("window.vizPref('enabled',false)")
+                self.assertEqual(page.evaluate("window.vizPrompt('Keep this')"), "Keep this")
+                page.evaluate(r"s => window.paint('```maya-viz\n'+s+'\n```')", source)
+                self.assertEqual(page.locator("[data-viz-source]").count(),0)
+                self.assertEqual(page.locator("#answer iframe").count(),0)
+                page.evaluate("window.vizPref('enabled',true)")
                 # Dense infrastructure similar in size to a real chat-generated scene.
                 dense = {
                     "version": 1, "type": "infrastructure", "title": "Dense infrastructure",
@@ -219,6 +252,7 @@ class VisualizationBrowser(unittest.TestCase):
                                    [0]*4+[1]*3+[2]*6+[3]*10+[4]*4+[5]*2)],
                     "links": [{"from": f"n{i}", "to": f"n{i+1}"} for i in range(28)],
                 }
+                page.evaluate("window.vizPref('autoRender', true)")
                 page.evaluate(r"s => window.paint('```maya-viz\n'+s+'\n```')", json.dumps(dense))
                 inline.locator("#sceneTitle").get_by_text("Dense infrastructure").wait_for()
                 self.assertEqual(inline.locator("#labels").input_value(), "auto")
@@ -274,5 +308,65 @@ class VisualizationBrowser(unittest.TestCase):
                 self.assertTrue(frame.locator("#studio").evaluate("async e => {try { await fetch('/web/viz-schema.js'); return false; } catch (_) { return true; }}"))
                 self.assertEqual(external, [])
                 self.assertEqual(errors, [])
+            finally:
+                browser.close()
+
+    def test_preferences(self):
+        server = ThreadingHTTPServer(("127.0.0.1", 0), functools.partial(Handler, directory=str(WEB.parent)))
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        url = f"http://127.0.0.1:{server.server_port}/"
+        with sync_playwright() as pw:
+            exe = os.environ.get("MAYA_TEST_CHROMIUM")
+            browser = pw.chromium.launch(args=["--use-angle=swiftshader", "--enable-unsafe-swiftshader"], **({"executable_path": exe} if exe else {}))
+            try:
+                page = browser.new_page(viewport={"width": 1512, "height": 970}, reduced_motion="no-preference")
+                errors = []
+                page.on("pageerror", lambda e: errors.append(str(e)))
+                page.goto(url)
+                page.wait_for_function("typeof window.paint === 'function'")
+                page.evaluate("""async()=>{
+                    const {html,render}=await import('./web/preact.js');
+                    const {SettingsDialog}=await import('./web/settings.js');
+                    const {S,useStore}=await import('./web/state.js');
+                    const {DialogHost}=await import('./web/ui.js');
+                    const {apiMessages}=await import('./web/chats.js');
+                    window.requestMessages=system=>apiMessages({system,messages:[]});
+                    const root=document.createElement('div');document.body.append(root);
+                    S.settings='general';
+                    function App(){useStore();return html`<div>${S.settings?html`<${SettingsDialog}/>`:null}<${DialogHost}/></div>`;}
+                    render(html`<${App}/>`,root);
+                }""")
+                enabled = page.get_by_role("switch", name="Enable visualizations")
+                auto = page.get_by_role("switch", name="Render automatically")
+                play = page.get_by_role("switch", name="Play animations automatically")
+                expect(enabled).to_have_attribute("aria-checked", "true")
+                expect(auto).to_have_attribute("aria-checked", "false")
+                expect(play).to_have_attribute("aria-checked", "false")
+                enabled.click()
+                expect(enabled).to_have_attribute("aria-checked", "false")
+                expect(auto).to_be_disabled()
+                expect(play).to_be_disabled()
+                self.assertEqual(page.evaluate("window.requestMessages('')"), [])
+                self.assertEqual(page.evaluate("window.requestMessages('Keep this')"), [{"role":"system","content":"Keep this"}])
+                enabled.click()
+                auto.click()
+                play.click()
+                expect(auto).to_have_attribute("aria-checked", "true")
+                expect(play).to_have_attribute("aria-checked", "true")
+                page.get_by_role("button", name="Open Studio").click()
+                studio = page.frame_locator(".dialog .viz-host__frame")
+                expect(studio.locator("#play")).to_have_text("Pause")
+                self.assertIn("maya-viz",page.evaluate("window.requestMessages('')[0].content"))
+                self.assertEqual(errors,[])
+                page.reload()
+                page.wait_for_function("typeof window.paint === 'function'")
+                scene = {"version":1,"type":"graph","title":"Auto preferences","nodes":[{"id":"a","label":"A"}]}
+                fence = chr(96)*3
+                page.evaluate("s=>window.paint(s)",f"{fence}maya-viz\n{json.dumps(scene)}\n{fence}")
+                inline = page.frame_locator("#answer iframe")
+                expect(inline.locator("#sceneTitle")).to_have_text("Auto preferences")
+                expect(inline.locator("#play")).to_have_text("Pause")
             finally:
                 browser.close()

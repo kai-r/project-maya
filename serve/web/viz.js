@@ -1,5 +1,6 @@
 /* Visualization Studio bootstrapping. Never interpolate scene data into HTML or script. */
 import {esc} from "./lib.js";
+import {vizPreferences} from "./viz-preferences.js";
 import {openDialog} from "./state.js";
 
 const urls = ["three-vendor.min.js", "viz-schema.js", "viz-examples.js", "viz-renderers.js", "viz-studio.js"]
@@ -41,7 +42,7 @@ export function createVisualizationFrame(source = null, {inline = false} = {}) {
     finishHandshake();
     note.hidden = true;
     themeObserver.observe(document.documentElement, {attributes:true, attributeFilter:["data-theme","data-scheme"]});
-    f.contentWindow.postMessage({type:"maya-viz-open", source: typeof source === "string" ? source : null, inline, ...readTheme()}, "*");
+    f.contentWindow.postMessage({type:"maya-viz-open", source: typeof source === "string" ? source : null, inline, autoplay:vizPreferences().autoplay, ...readTheme()}, "*");
   }
   const timer = setTimeout(() => {
     cleanup();
@@ -106,7 +107,8 @@ export function toggleInlineSource(block) {
   pre.hidden = !showSource;
   slot.hidden = showSource;
   const btn = block.querySelector("[data-viz-source]");
-  btn.setAttribute("aria-pressed", String(showSource));
+  btn.setAttribute("aria-pressed", String(!showSource));
+  block.querySelector("[data-viz-open]").hidden = showSource;
   btn.querySelector("span").textContent = showSource ? "Visualize" : "Source";
   const view = inlineViews.get(slot);
   if (showSource && view) unmount(view);

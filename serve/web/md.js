@@ -4,6 +4,8 @@ import {SPRITE, esc, download} from "./lib.js";
 import {copyText, openDialog} from "./state.js";
 import {openVisualization, mountInlineVisualizations, disposeInlineVisualizations, toggleInlineSource} from "./viz.js";
 
+import {vizPreferences} from "./viz-preferences.js";
+
 const ico = (name) => `<svg class="st-icon st-icon--sm" aria-hidden="true"><use href="${SPRITE}#i-${name}"/></svg>`;
 
 // ------------------------------------------------------------------ syntax highlighting
@@ -11,7 +13,7 @@ const KW = (s) => new Set(s.split(/\s+/));
 const HL_FAMILY = {};
 for (const [fam, names] of Object.entries({
   c: "js javascript jsx mjs cjs ts typescript tsx java c h cpp cc cxx hpp c++ cu cuh cuda cs csharp go golang rust rs kotlin kt swift php dart scala glsl hlsl wgsl zig",
-  py: "py python python3", sh: "sh bash shell zsh console ps1 powershell bat cmd", json: "json jsonc json5",
+  py: "py python python3", sh: "sh bash shell zsh console ps1 powershell bat cmd", json: "json jsonc json5 maya-viz",
   html: "html htm xhtml xml svg vue", css: "css scss less", sql: "sql", yaml: "yaml yml toml ini cfg conf env dockerfile",
 })) for (const n of names.split(" ")) HL_FAMILY[n] = fam;
 const STR = /"(?:\\[\s\S]|[^"\\\n])*"?|'(?:\\[\s\S]|[^'\\\n])*'?/y;
@@ -95,14 +97,16 @@ export function codeBlock(lang, code, complete = true) {
   const l = (lang || "").trim().split(/\s+/)[0] || "";
   const btn = (attr, name, title) =>
     `<button type="button" class="code__btn" ${attr} aria-label="${title}" title="${title}">${ico(name)}</button>`;
-  const viz = complete && l.toLowerCase() === "maya-viz";
-  const vizAction = viz ? `<button type="button" class="code__btn code__btn--label" data-viz-source aria-label="Toggle visualization source" aria-pressed="false">${ico("box")}<span>Source</span></button><button type="button" class="code__btn code__btn--label" data-viz-open aria-label="Open full Visualization Studio" title="Open full Visualization Studio"><span>Studio</span></button>` : "";
+  const prefs = vizPreferences();
+  const viz = prefs.enabled && complete && l.toLowerCase() === "maya-viz";
+  const auto = viz && prefs.autoRender;
+  const vizAction = viz ? `<button type="button" class="code__btn code__btn--label" data-viz-source aria-label="Toggle visualization" aria-pressed="${auto}">${ico("box")}<span>${auto ? "Source" : "Visualize"}</span></button><button type="button" class="code__btn code__btn--label" data-viz-open${auto ? "" : " hidden"} aria-label="Open full Visualization Studio" title="Open full Visualization Studio"><span>Studio</span></button>` : "";
   const actions = vizAction + (complete && isHtmlCode(l, code) ? btn("data-code-preview", "eye", "Preview this page") : "") +
     btn("data-code-wrap", "wrap", "Wrap long lines") + btn("data-code-download", "download", "Download as a file") +
     `<button type="button" class="code__btn code__btn--label" data-code-copy aria-label="Copy the code">${ico("copy")}<span>Copy</span></button>`;
-  return `<div class="code${viz ? " code--viz" : ""}" data-lang="${esc(l)}"><div class="code__head"><span class="code__lang">${esc(viz ? "Visualization" : l || "code")}</span>` +
-    `<span class="code__actions">${actions}</span></div><pre${viz ? " hidden" : ""}><code>${highlight(code, l)}</code></pre>` +
-    (viz ? '<div data-viz-slot class="viz-inline-slot"></div>' : "") + "</div>";
+  return `<div class="code${viz ? " code--viz" : ""}" data-lang="${esc(l)}"${viz ? ` data-viz-auto="${auto}"` : ""}><div class="code__head"><span class="code__lang">${esc(l || "code")}</span>` +
+    `<span class="code__actions">${actions}</span></div><pre${auto ? " hidden" : ""}><code>${highlight(code, l)}</code></pre>` +
+    (viz ? `<div data-viz-slot class="viz-inline-slot"${auto ? "" : " hidden"}></div>` : "") + "</div>";
 }
 // a list, nested by indentation: [{indent, ordered, start, text}]
 function renderList(items) {
@@ -209,7 +213,7 @@ export function patchHtml(el, html) {
              a.dataset.lang === b.dataset.lang &&
              a.classList.contains("code--viz") === b.classList.contains("code--viz") && !b.classList.contains("code--viz")) patchCode(a, b);
     else if (a.nodeType === 1 && b.nodeType === 1 && a.matches(".code--viz") && b.matches(".code--viz") &&
-             a.querySelector("pre").textContent === b.querySelector("pre").textContent) { /* preserve live scene and source toggle */ }
+             a.dataset.vizAuto === b.dataset.vizAuto && a.querySelector("pre").textContent === b.querySelector("pre").textContent) { /* preserve live scene and source toggle */ }
     else { disposeInlineVisualizations(a); el.replaceChild(b, a); }
   });
   for (let i = cur.length - 1; i >= next.length; i--) { disposeInlineVisualizations(cur[i]); cur[i].remove(); }
