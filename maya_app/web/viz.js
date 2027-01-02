@@ -12,6 +12,7 @@ const css = ["tokens.css", "viz-studio.css"].map(file => new URL("./" + file, im
 const examplePrompts = Object.freeze({
   graph:"Create a 2D flow graph of a local retrieval-augmented generation pipeline: user prompt, embedding, vector search, metadata filtering, context assembly, local LLM and grounded answer. Show the directed connections.",
   scene:"Create a 3D spatial scene of a distributed compute fabric with one network switch, eight GPU workers and shared storage. Show the connections and illustrative data flow.",
+  qdrant:"Visualize an example Qdrant search with three semantic clusters, six points per cluster and three query vectors. Animate nearest-neighbor retrieval and returning results.",
   vector:"Create a 4D semantic vector space with six synthetic clusters: Infrastructure, Security, Knowledge, Documents, Operations and Research. Include six example points per cluster, each with four coordinates.",
   timeline:"Create a timeline of an Ansible deployment: gather facts, validate configuration, stage changes on two servers in parallel, restart services and verify health. Include execution lanes and illustrative start times and durations.",
   infrastructure:"Create a layered 3D infrastructure visualization of a local AI platform with four layers: access, services, compute and storage. Include a browser, Maya API, MCP knowledge service, RAG pipeline, CPU, GPU, Qdrant, MariaDB and local model archive.",
@@ -27,7 +28,7 @@ const examplePrompts = Object.freeze({
   presentation:"Create a five-slide interactive presentation of a local AI platform: a retrieval flow graph, a layered infrastructure diagram, a small 4D vector space, an LLM inference scene and a deployment timeline. Keep each scene compact and self-contained."
 });
 const promptFor = key => typeof key === "string" && Object.hasOwn(examplePrompts, key)
-  ? examplePrompts[key] + " Return a valid, closed `maya-viz` JSON code fence using Maya's native schema. Mark all sample data as illustrative."
+  ? examplePrompts[key] + " Return a complete `maya-viz` visualization. Mark sample data as illustrative."
   : null;
 const readTheme = () => ({
   theme: document.documentElement.dataset.theme === "light" ? "light" : "dark",

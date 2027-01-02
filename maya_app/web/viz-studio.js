@@ -57,7 +57,7 @@
       <div class="source-actions"><button id="restoreSource">Restore</button><button id="applySource" class="primary">Apply scene</button></div>
     </section>
   </div>`;
-  const library=[["graph","Flow graph","2D"],["scene","Spatial scene","3D"],["vector","Vector space","3D / 4D"],["timeline","Timeline","2D"],["infrastructure","Infrastructure","LAYERS"],["inference","LLM inference","3D"],["presentation","Presentation","DECK"],["bar","Bar chart","CHART"],["line","Line chart","CHART"],["scatter","Scatter plot","CHART"],["histogram","Histogram","CHART"],["heatmap","Heatmap","CHART"],["pie","Pie chart","CHART"],["donut","Donut chart","CHART"],["box","Box plot","CHART"]];
+  const library=[["graph","Flow graph","2D"],["scene","Spatial scene","3D"],["vector","Vector space","3D / 4D"],["qdrant","Living Qdrant","3D / 4D"],["timeline","Timeline","2D"],["infrastructure","Infrastructure","LAYERS"],["inference","LLM inference","3D"],["presentation","Presentation","DECK"],["bar","Bar chart","CHART"],["line","Line chart","CHART"],["scatter","Scatter plot","CHART"],["histogram","Histogram","CHART"],["heatmap","Heatmap","CHART"],["pie","Pie chart","CHART"],["donut","Donut chart","CHART"],["box","Box plot","CHART"]];
   const r=new MayaVizRenderer($("viewport"),$("webgl"),$("canvas"));
   let doc=null,active=null,page=0,activeKey="graph",source="",customSource="",selection=null,initialReceived=false;
   const reduced=matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -69,6 +69,8 @@
   const notice=message=>write("status",message);
   function appliedNotice(result){
     const details=[];
+    if(result.schemaRepairs)details.push("corrected "+result.schemaRepairs+" version marker(s)");
+    if(result.commaRepairs)details.push("removed "+result.commaRepairs+" trailing comma(s)");
     if(result.repairs)details.push("escaped "+result.repairs+" control character(s)");
     if(result.weightRepairs)details.push("scaled "+result.weightRepairs+" visual link weight(s)");
     return ["Scene applied",...details].join(" · ");
@@ -87,7 +89,7 @@
     if(!exampleMode)return;
     const entries=customSource?[["custom","Custom scene","JSON"],...library]:library;
     for(const [key,title,type] of entries){if(key==="bar")nav.append(el("div","library-group","Charts"));const b=el("button","library-item");b.type="button";b.setAttribute("aria-current",String(key===activeKey));
-      const icon=el("span","library-icon",({graph:"⌘",scene:"◇",vector:"✥",timeline:"≋",infrastructure:"▱",inference:"◈",presentation:"▤",bar:"▥",line:"⌁",scatter:"⋰",histogram:"▥",heatmap:"▦",pie:"◔",donut:"◉",box:"⊞",custom:"{ }"})[key]);icon.setAttribute("aria-hidden","true");
+      const icon=el("span","library-icon",({graph:"⌘",scene:"◇",vector:"✥",qdrant:"✥",timeline:"≋",infrastructure:"▱",inference:"◈",presentation:"▤",bar:"▥",line:"⌁",scatter:"⋰",histogram:"▥",heatmap:"▦",pie:"◔",donut:"◉",box:"⊞",custom:"{ }"})[key]);icon.setAttribute("aria-hidden","true");
       const content=el("span","library-copy");content.append(el("strong","",title),el("small","",type));b.append(icon,content);b.addEventListener("click",()=>loadKey(key));nav.append(b);}
   }
   function loadKey(key){
@@ -122,7 +124,7 @@
     write("renderMode",r.spatial?(r.glFailed?"Canvas fallback":"WebGL"):"Canvas");
     write("viewHint",isChart?"Select a value to inspect":inline&&active.type!=="timeline"?"Drag to rotate/pan · Ctrl + scroll to zoom":active.type==="timeline"?"Scrub the playhead · select an event":r.spatial?"Drag to orbit · scroll to zoom · select objects":"Drag to pan · scroll to zoom · select nodes");
     buildLegend();renderSummary();$("search").value="";renderOutline();renderInspector();
-    if(active.origin==="example"&&active.type==="vector"&&!active.links.length)select(active.points[0]);
+    if(active.origin==="example"&&active.type==="vector"&&!active.links.length&&!active.queries.length)select(active.points[0]);
     if(active.origin==="example"&&active.type==="inference")select(active.nodes[active.nodes.length-1]);
     notice("Ready");frameDirty=true;
   }
@@ -135,7 +137,7 @@
   function items(){return active.type==="chart"?r.chartModel.items:active.type==="vector"?active.clusters:active.type==="timeline"?active.events:active.nodes;}
   function summaryMetrics(){
     if(active.type==="chart")return [["Series",active.series.length],["Values",active.series.reduce((sum,a)=>sum+a.values.length,0)],...(active.chart==="histogram"?[["Bins",active.bins]]:[])];
-    if(active.type==="vector")return [["Vectors",active.points.length.toLocaleString()],["Clusters",active.clusters.length],["Dimensions",active.dimensions],...(active.links.length?[["Provided links",active.links.length]]:[])];
+    if(active.type==="vector")return [["Vectors",active.points.length.toLocaleString()],["Clusters",active.clusters.length],["Dimensions",active.dimensions],...(active.queries.length?[["Queries",active.queries.length]]:[]),...(active.links.length?[["Provided links",active.links.length]]:[])];
     if(active.type==="timeline")return [["Events",active.events.length],["Lanes",new Set(active.events.map(e=>e.lane)).size],["Duration",fmt(duration())+" "+active.unit]];
     return [["Nodes",active.nodes.length],["Links",active.links.length],...(active.layers.length?[["Layers",active.layers.length]]:[])];
   }

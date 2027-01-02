@@ -96,6 +96,13 @@ class VisualizationBrowser(unittest.TestCase):
                 source = json.dumps(spec)
                 page.evaluate("s => window.paint('```maya-viz\\n'+s)", source)
                 self.assertEqual(page.locator("[data-viz-open]").count(), 0)
+                # Incorrectly labelled but valid scene JSON is offered manually.
+                page.evaluate("s => window.paint('```json\\n'+s+'\\n```')", source)
+                expect(page.locator("[data-viz-source]")).to_have_count(1)
+                expect(page.locator("#answer pre")).to_be_visible()
+                expect(page.locator("#answer .code")).to_have_attribute("data-lang", "json")
+                page.evaluate("window.paint('```json\\n{\"enabled\":true}\\n```')")
+                expect(page.locator("[data-viz-source]")).to_have_count(0)
                 page.evaluate("s => window.paint('```maya-viz\\n'+s+'\\n```')", source)
                 self.assertEqual(page.locator("[data-viz-open]").count(), 0)
                 self.assertEqual(page.locator("[data-mermaid-action]").count(), 0)
@@ -191,6 +198,7 @@ class VisualizationBrowser(unittest.TestCase):
                     ("Flow graph", "Knowledge retrieval pipeline"),
                     ("Spatial scene", "Distributed compute fabric"),
                     ("Vector space", "Semantic vector space"),
+                    ("Living Qdrant", "Living Qdrant vector space"),
                     ("Timeline", "Deployment and verification"),
                     ("Infrastructure", "Local AI infrastructure"),
                     ("LLM inference", "Inside a transformer"),

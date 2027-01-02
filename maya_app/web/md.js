@@ -6,6 +6,7 @@ import {SPRITE, esc, download} from "./lib.js";
 import {copyText, openDialog} from "./state.js";
 import {mountInlineVisualizations, disposeInlineVisualizations, toggleInlineSource} from "./viz.js";
 import {vizPreferences} from "./viz-preferences.js";
+import "./viz-schema.js";
 
 const ico = (name) => `<svg class="st-icon st-icon--sm" aria-hidden="true"><use href="${SPRITE}#i-${name}"/></svg>`;
 
@@ -99,8 +100,13 @@ export function codeBlock(lang, code, complete = true) {
   const btn = (attr, name, title) =>
     `<button type="button" class="code__btn" ${attr} aria-label="${title}" title="${title}">${ico(name)}</button>`;
   const prefs = vizPreferences();
-  const viz = prefs.enabled && complete && l.toLowerCase() === "maya-viz";
-  const auto = viz && prefs.autoRender;
+  const native = l.toLowerCase() === "maya-viz";
+  const recovered = prefs.enabled && complete && !native &&
+    ["", "json", "jsonc", "json5", "viz", "maya"].includes(l.toLowerCase()) &&
+    (globalThis.window||globalThis).MayaVizSchema.recognize(code);
+  const viz = prefs.enabled && complete && (native || recovered);
+  // A recovered JSON block keeps its original label, source and copy behavior.
+  const auto = viz && native && prefs.autoRender;
   const vizAction = viz ? `<button type="button" class="code__btn code__btn--label" data-viz-source aria-label="Toggle visualization" aria-pressed="${auto}">${ico("box")}<span>${auto ? "Source" : "Visualize"}</span></button>` : "";
   const actions = vizAction + (complete && isHtmlCode(l, code) ? btn("data-code-preview", "eye", "Preview this page") : "") +
     btn("data-code-wrap", "wrap", "Wrap long lines") + btn("data-code-download", "download", "Download as a file") +

@@ -2689,6 +2689,7 @@ def _build_serve_arg_parser() -> argparse.ArgumentParser:
     ap.add_argument("--dialect", default=None, help="Chat dialect (qwen4moe|ik2|nemochonk|glm53|ds4|hy4)")
     ap.add_argument("--web-dir", default=None, help="Static Web UI directory (default: serve/web)")
     ap.add_argument("--no-web-ui", action="store_true", help="Disable static Web UI serving")
+    ap.add_argument("--dashboard", action="store_true", help="Show the terminal monitor when serving on loopback")
     ap.add_argument("--no-loop-guard", action="store_true", help="Disable generation loop guard")
     ap.add_argument("--no-auto-restart", action="store_true", help="Disable automatic engine restart on crash")
     ap.add_argument("--max-restarts", type=int, default=3, help="Maximum automatic engine restarts on crash")
@@ -2733,6 +2734,7 @@ def _cmd_serve(
     data_dir: Optional[UnionPath] = None,
     allow_dev_binary: bool = False,
     env: Optional[Mapping[str, str]] = None,
+    terminal: Optional[Any] = None,
 ) -> int:
     resolved_paths = paths if paths is not None else maya_paths.resolve_paths(data_dir=data_dir, env=env)
     paths = resolved_paths
@@ -2819,6 +2821,25 @@ def _cmd_serve(
         return 2
 
     host = str(opts.get("host", "127.0.0.1"))
+    if known.dashboard and terminal is None:
+        # Use the existing launch monitor, without triggering setup or changing
+        # the verified-core/dev-root checks above. Services keep plain output.
+        from . import tui_setup
+        if host not in {"127.0.0.1", "::1", "localhost"}:
+            print("maya_app: warning: terminal dashboard requires loopback; using plain output", file=sys.stderr)
+        elif not tui_setup.interactive():
+            print("maya_app: warning: terminal dashboard requires an interactive terminal; using plain output", file=sys.stderr)
+        else:
+            try:
+                from .tui.app import run as run_dashboard
+            except ImportError:
+                print("maya_app: warning: terminal dashboard unavailable; using plain output", file=sys.stderr)
+            else:
+                return run_dashboard(
+                    lambda ui: _cmd_serve(args, repo_root=repo_root, paths=paths,
+                                          allow_dev_binary=allow_dev_binary, env=env, terminal=ui),
+                    _current_app_version(), None, "maya serve", steps=False,
+                )
     # A12: Explicit port precedence matching launch.py: explicit --port > saved server_settings.json port > 8080!
     if explicit_port_cli:
         port = int(opts["port"])
@@ -2867,6 +2888,9 @@ def _cmd_serve(
         raise KeyboardInterrupt
 
     try:
+        if terminal is not None:
+            terminal.model(model_id)
+            terminal.say("Starting maya-core…")
         active_rel_key = ""
         try:
             _cur_rel = install.InstallManager(data_dir, production=not eff_allow_dev).get_active_release()
@@ -2906,6 +2930,7 @@ def _cmd_serve(
             explicit_cli_context=(int(opts["ctx_max"]) if (explicit_ctx_cli and opts.get("ctx_max") is not None) else None),
             mcp_config=(merged_mcp_cfg if (base_mcp_cfg is not None or overlay_mcp_cfg is not None) else None),
             require_existing_companions=bool(active_cfg_doc is not None),
+            terminal=terminal,
         )
         if hasattr(signal, "SIGTERM"):
             try:
@@ -2915,20 +2940,40 @@ def _cmd_serve(
         bound_host, bound_port = http_srv.start_background()
         ctx_disp = hs.max_context if hs is not None else int(opts.get("ctx_max", 0) or 0)
         par_disp = hs.parallel if hs is not None else int(opts.get("parallel", 1) or 1)
-        print(
-            f"maya_app: serving {model_id} on http://{bound_host}:{bound_port} "
-            f"(context={ctx_disp}, parallel={par_disp}, lazy_load={'on' if known.lazy_load else 'off'}, "
-            f"web_ui={'on' if http_srv.web_dir else 'off'})",
-            flush=True,
-        )
-        while not stop_requested and (hasattr(http_srv, "supervisor") or (engine is not None and engine.is_running)):
+        address = f"[{bound_host}]" if ":" in bound_host else bound_host
+        base = f"http://{address}:{bound_port}"
+        if terminal is not None:
+            from .tui.dash import MetricsReader
+            terminal.cancel = None
+            terminal.starting = None
+            terminal.events.put(("serve", {
+                "model": model_id, "quant": (active_cfg_doc or {}).get("quant") or "",
+                "context": ctx_disp, "dashboard": base + "/", "api": base + "/v1",
+                "reader": MetricsReader(http_srv, base, terminal),
+            }))
+            for line in list(terminal.server_log):
+                terminal.events.put(("live", line))
+            terminal.events.put(("live", f"ready: {base}/v1"))
+        else:
+            print(
+                f"maya_app: serving {model_id} on {base} "
+                f"(context={ctx_disp}, parallel={par_disp}, lazy_load={'on' if known.lazy_load else 'off'}, "
+                f"web_ui={'on' if http_srv.web_dir else 'off'})",
+                flush=True,
+            )
+        while (not stop_requested and (terminal is None or not terminal.stopped.is_set())
+               and (hasattr(http_srv, "supervisor") or (engine is not None and engine.is_running))):
             _sleep_tick()
     except KeyboardInterrupt:
         pass
     except serve.EngineError as exc:
+        if terminal is not None and not terminal.stopped.is_set():
+            terminal.fail(f"Failed to start maya-core: {exc}")
         print(f"maya_app: error: failed to start maya-core: {exc}", file=sys.stderr)
         return 1
     except Exception as exc:
+        if terminal is not None and not terminal.stopped.is_set():
+            terminal.fail(str(exc))
         print(f"maya_app: error: {exc}", file=sys.stderr)
         return 2
     finally:
@@ -3861,3 +3906,4 @@ __all__ = [
     "main",
     "validate_no_app_only_engine_args",
 ]
+

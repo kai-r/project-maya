@@ -27,7 +27,7 @@ test("all four slides report independent field paths",()=>{
   const d=deck();
   d.scenes[0].unit="unit length is more than twenty-four characters";
   d.scenes[1].series[0].values[1][1]="not numeric";
-  d.scenes[3].unit="a second overlong unit in the timeline";
+  d.scenes[3].unit="a second overlong unit in the timeline".repeat(4);
   const message=error(d);
   for(const path of ["scenes[0].unit","scenes[1].series[0].values[1][1]","scenes[2].links[0].weight","scenes[2].links[1].weight","scenes[3].unit"]){
     assert.ok(message.includes(path),message);
@@ -147,4 +147,70 @@ test("GIF orbit is fixed and data playback is independent at every speed",()=>{
   }
   assert.equal(gif.plan(16,4,{orbit:true}).sample(40).elapsed,0);
   assert.equal(gif.plan(16,.25,{orbit:true}).sample(80).elapsed,2);
+});
+
+test("mislabelled scenes are recognized only with a validated signature",()=>{
+  const scene={type:"infrastructure",title:"Network",layers:[{id:"a",label:"LAN"}],
+    nodes:[{id:"n",label:"Server",layer:"a"}],links:[]};
+  const text=JSON.stringify(scene);
+  assert.equal(schema.recognize(text),true);
+  const fixed=schema.parseWithRepair(text);
+  assert.equal(fixed.schemaRepairs,1);
+  assert.equal(fixed.scene.version,1);
+  assert.equal(JSON.parse(fixed.source).nodes[0].label,"Server");
+  for(const bad of [{type:"chart",title:"Regular configuration"},{...scene,version:2},{...scene,config:true},
+    {...scene,links:[{from:"n",to:"missing"}]},{type:"vector",title:"Ordinary JSON",points:[]}])
+    assert.equal(schema.recognize(JSON.stringify(bad)),false);
+  assert.equal(schema.recognize(text.slice(0,-1)),false);
+  const trailing=JSON.stringify({...scene,version:"1",title:"comma, } stays"}).slice(0,-1)+",}";
+  assert.equal(schema.recognize(trailing),true);
+  const repaired=schema.parseWithRepair(trailing);
+  assert.equal(repaired.commaRepairs,1);
+  assert.equal(repaired.schemaRepairs,1);
+  assert.equal(repaired.scene.title,"comma, } stays");
+  assert.throws(()=>schema.parseWithRepair(text.replace('"links":[]','"links":[,]')), /Invalid JSON/);
+});
+
+test("Qdrant animation matches actual vectors in full dimensions",()=>{
+  const q=schema.normalize(window.MayaVizExamples.qdrant);
+  assert.equal(q.queries.length,6);
+  assert.equal(q.points.length,1080);
+  for(const query of q.queries){
+    const matches=schema.nearest(q.points,query.position,query.k);
+    assert.equal(matches.length,5);
+    assert.ok(matches.every((m,i)=>!i||matches[i-1].distance<=m.distance));
+    assert.ok(q.points.every(p=>Math.hypot(...p.position.map((n,i)=>n-query.position[i]))>=matches[0].distance));
+  }
+  const points=[{id:"a",position:[0,0,0,5]},{id:"b",position:[1,0,0,0]}];
+  assert.equal(schema.nearest(points,[0,0,0,0],1)[0].point.id,"b");
+  for(const changes of [{k:2.5},{k:100},{position:[0,0,0]}]){
+    const bad=structuredClone(q);Object.assign(bad.queries[0],changes);
+    assert.throws(()=>schema.normalize(bad),/queries\[0\]/);
+  }
+});
+
+test("timeline draws readable, non-overlapping numeric ticks and keeps event hit targets",()=>{
+  require("../maya_app/web/viz-renderers.js");
+  const labels=[];
+  const ctx=new Proxy({measureText:t=>({width:String(t).length*6}),fillText(t,x,y){labels.push({t,x,y,align:this.textAlign});}},
+    {get:(o,k)=>k in o?o[k]:(()=>{})});
+  const r=Object.create(window.MayaVizRenderer.prototype);
+  Object.assign(r,{c:ctx,w:320,h:300,hits:[],data:schema.normalize({version:1,type:"timeline",title:"Short trace",
+    unit:"milliseconds after processing began",events:[{id:"a",label:"First operation",time:0,duration:.01},
+      {id:"b",label:"Second operation",time:.02,duration:.01},{id:"c",label:"Done",time:.04}]})});
+  r.drawTimeline({progress:.5});
+  const ticks=labels.filter(l=>l.y===46).map(l=>({...l,left:l.x-(l.align==="right"?l.t.length*6:l.align==="center"?l.t.length*3:0)}));
+  assert.ok(ticks.length>=2);
+  assert.ok(ticks.every((l,i)=>i===0||l.left>=ticks[i-1].left+ticks[i-1].t.length*6+8));
+  assert.equal(r.hits.length,3);
+  assert.equal(labels.filter(l=>l.t.includes("milliseconds")).length,1);
+  assert.ok(ticks.every(l=>!l.t.includes("milliseconds")));
+});
+
+test("query playback visits every query and preserves the final return frame",()=>{
+  const r=Object.create(window.MayaVizRenderer.prototype);
+  r.queries=[{id:"a"},{id:"b"},{id:"c"}];
+  assert.deepEqual(r.queryFrame({progress:0}),{query:r.queries[0],phase:0});
+  assert.deepEqual(r.queryFrame({progress:.5}),{query:r.queries[1],phase:.5});
+  assert.deepEqual(r.queryFrame({progress:1}),{query:r.queries[2],phase:1});
 });

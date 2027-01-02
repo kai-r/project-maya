@@ -6,7 +6,7 @@
   const palette = ["#37d7c5", "#76a5ff", "#ba92ff", "#f5b96e", "#ef789d", "#8bdf9a"];
   const types = ["graph", "scene", "vector", "timeline", "infrastructure", "inference", "presentation", "chart"];
   const chartTypes = ["bar","line","scatter","histogram","heatmap","pie","donut","box"];
-  const limits = {chartSeries:8, chartValues:1200, chartLabels:60, source: 600000, nodes: 96, links: 240, points: 6000, clusters: 12, events: 120, scenes: 12};
+  const limits = {chartSeries:8, chartValues:1200, chartLabels:60, source: 600000, nodes: 96, links: 240, points: 6000, clusters: 12, events: 120, scenes: 12, queries: 12};
   const fail = msg => { throw new Error(msg); };
   // Collect independent schema violations without exposing any partially normalized scene.
   // Bound the diagnostics as well as the data. Paths are zero-based JSON array indexes.
@@ -90,10 +90,16 @@
         });
         const pointIds=unique(out.points,at("points"));
         out.links=normalizeLinks(s.links,pointIds,at("links"));
+        out.queries=objects(s.queries===undefined?[]:s.queries,limits.queries,at("queries"),0,(q,p)=>{
+          const k=num(q.k,p+".k",1,8,5);
+          if(!Number.isInteger(k))report(p+".k","must be an integer.");
+          return {id:id(q.id,p+".id"),label:str(q.label,p+".label"),position:coord(q.position,out.dimensions,p+".position"),k};
+        });
+        unique(out.queries,at("queries"));
         return out;
       }
       if(s.type==="timeline"){
-        out.unit=str(s.unit,at("unit"),24,"s");
+        out.unit=str(s.unit,at("unit"),80,"s");
         out.events=objects(s.events,limits.events,at("events"),1,(e,p,i)=>({
           id:id(e.id,p+".id"),label:str(e.label,p+".label"),time:num(e.time,p+".time",0,1e9),
           duration:num(e.duration,p+".duration",0,1e9,0),lane:str(e.lane,p+".lane",48,"Events"),
@@ -206,39 +212,82 @@
     }
     return changed;
   }
-  // Repair literal control characters inside JSON strings. Never guess
-  // missing quotes, delimiters, endpoints or other model-generated data.
-  function parseWithRepair(source) {
+  // Recognition is deliberately narrower than explicit maya-viz parsing.
+  // A generic JSON block must have an unmistakable scene shape, and no
+  // unknown root keys. It is offered for manual rendering only.
+  const signatures={
+    chart:["chart","series"], graph:["nodes","links"], scene:["nodes","links"],
+    infrastructure:["layers","nodes","links"], inference:["nodes","links"],
+    vector:["dimensions","clusters","points"], timeline:["events"], presentation:["scenes"]
+  };
+  const extraKeys={chart:["labels","unit","xLabel","yLabel","bins"],graph:["layers"],scene:["layers"],
+    inference:["layers"],vector:["links","queries"],timeline:["unit"]};
+  function signature(raw,depth=0){
+    if(!raw||typeof raw!=="object"||Array.isArray(raw)||typeof raw.title!=="string"||
+      !Object.hasOwn(signatures,raw.type)||depth>1)return false;
+    const keys=signatures[raw.type];
+    if(!keys.every(k=>Object.hasOwn(raw,k)))return false;
+    if(!Object.keys(raw).every(k=>["type","version","id","title","description","origin",...keys,...(extraKeys[raw.type]||[])].includes(k)))return false;
+    if(raw.type==="presentation")return depth===0&&Array.isArray(raw.scenes)&&raw.scenes.length<=limits.scenes&&raw.scenes.every(x=>signature(x,depth+1));
+    return true;
+  }
+  function repairVersions(raw){
+    if(!signature(raw))return 0;
+    let count=0;
+    for(const s of [raw,...(raw.type==="presentation"?raw.scenes:[])]){
+      if(!Object.hasOwn(s,"version")||s.version==="1"){s.version=1;count++;}
+    }
+    return count;
+  }
+  // Repair only literal control characters, unambiguous trailing commas and
+  // the known version marker. Never guess missing syntax or observed data.
+  function parseWithRepair(source,recognition=false) {
     if(typeof source!=="string"||source.length>limits.source)fail("Scene source is too large (600 KB limit).");
-    let raw,repairs=0,text=source;
+    let raw,repairs=0,commaRepairs=0,text=source;
     try{raw=JSON.parse(source);}catch(original){
-      let quoted=false,escaped=false,parts=[],start=0;
+      let quoted=false,escaped=false,parts=[],start=0,previous="";
       for(let i=0;i<source.length;i++){
         const ch=source[i];
         if(escaped){escaped=false;continue;}
         if(quoted&&ch==="\\"){escaped=true;continue;}
-        if(ch==='"'){quoted=!quoted;continue;}
+        if(ch==='"'){quoted=!quoted;if(!quoted)previous='"';continue;}
         if(quoted&&ch.charCodeAt(0)<32){
           parts.push(source.slice(start,i),JSON.stringify(ch).slice(1,-1));
           start=i+1;repairs++;
+        }else if(!quoted){
+          if(ch===","&&previous&&!["[","{",",",":"].includes(previous)){
+            let j=i+1;while(j<source.length&&/\s/.test(source[j]))j++;
+            if(source[j]==="]"||source[j]==="}"){parts.push(source.slice(start,i));start=i+1;commaRepairs++;}
+          }
+          if(!/\s/.test(ch))previous=ch;
         }
       }
-      if(!repairs)fail("Invalid JSON: "+original.message);
+      if(!repairs&&!commaRepairs)fail("Invalid JSON: "+original.message);
       text=parts.join("")+source.slice(start);
       if(text.length>limits.source)fail("Repaired source is too large.");
       try{raw=JSON.parse(text);}catch(e){fail("Invalid JSON: "+e.message);}
     }
-    try{return {scene:normalize(raw),source:text,repairs,weightRepairs:0};}
+    if(recognition&&!signature(raw))fail("Not a recognized visualization.");
+    const schemaRepairs=repairVersions(raw);
+    let scene,weightRepairs=0;
+    try{scene=normalize(raw);}
     catch(original){
-      // Report ALL original validation errors if anything other than the
-      // safely repairable visual weights still prevents rendering.
-      const weightRepairs=repairLinkWeights(raw);
+      weightRepairs=repairLinkWeights(raw);
       if(!weightRepairs)throw original;
-      const repairedText=JSON.stringify(raw,null,2);
-      if(repairedText.length>limits.source)throw original;
-      try{return {scene:normalize(raw),source:repairedText,repairs,weightRepairs};}
-      catch{throw original;}
+      try{scene=normalize(raw);}catch{throw original;}
     }
+    if(schemaRepairs||weightRepairs)text=JSON.stringify(raw,null,2);
+    if(text.length>limits.source)fail("Repaired source is too large.");
+    return {scene,source:text,repairs,commaRepairs,schemaRepairs,weightRepairs};
+  }
+  function recognize(source){
+    if(typeof source!=="string"||!source.trimStart().startsWith("{"))return false;
+    try{parseWithRepair(source,true);return true;}catch{return false;}
+  }
+  // Query matches use full-dimensional Euclidean distance, unaffected by projection.
+  function nearest(points,position,k,excludeId){
+    return points.filter(p=>p.id!==excludeId).map(point=>({point,distance:Math.hypot(...point.position.map((v,i)=>v-position[i]))}))
+      .sort((a,b)=>a.distance-b.distance||(a.point.id<b.point.id?-1:a.point.id>b.point.id?1:0)).slice(0,k);
   }
   function parse(source){return parseWithRepair(source).scene;}
   // Stable softmax of actual dot products; no pretend model execution.
@@ -248,5 +297,5 @@
     const normalizer=rows.reduce((sum,r)=>sum+Math.exp(r.logit/calc.temperature-max),0);
     return rows.map(r=>({...r,probability:Math.exp(r.logit/calc.temperature-max)/normalizer})).sort((a,b)=>b.probability-a.probability);
   }
-  window.MayaVizSchema = Object.freeze({parse,parseWithRepair,normalize,calculate,types,chartTypes,limits,palette});
+  (globalThis.window||globalThis).MayaVizSchema = Object.freeze({parse,parseWithRepair,recognize,normalize,calculate,nearest,types,chartTypes,limits,palette});
 })();

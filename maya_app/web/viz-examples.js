@@ -47,6 +47,11 @@
   const vector=scene("vector","Semantic vector space","Explore six synthetic clusters in four dimensions. The W-axis is rotated into the visible XYZ projection.",{
     dimensions:4,clusters,points:centers.flatMap((c,k)=>Array.from({length:180},(_,i)=>({id:"p"+k+"_"+i,cluster:"c"+k,position:c.map(x=>x+(rnd()+rnd()+rnd()-1.5)*1.65)})))
   });
+  const qdrant=scene("vector","Living Qdrant vector space","Illustrative queries retrieve real nearest neighbors from synthetic coordinates; no database connection.",{
+    dimensions:4,clusters:vector.clusters,points:vector.points,
+    queries:centers.map((position,i)=>({id:"query"+i,label:["GPU configuration","Security event","Knowledge retrieval","Documentation","Deployment tasks","Research notes"][i],
+      position:position.map((v,j)=>v+(j%2?.35:-.3)),k:5}))
+  });
   const timeline=scene("timeline","Deployment and verification","An illustrative deployment trace, arranged by execution lane.",{
     unit:"s",events:[
       {id:"e1",label:"Gather facts",time:0,duration:2.4,lane:"Control",color:C[0],description:"Read facts and inventory."},
@@ -97,5 +102,5 @@
   const box=chart("box","Latency variation by server","Synthetic samples; quartiles and 1.5×IQR whiskers are calculated locally.",{
     yLabel:"Latency",unit:"ms",series:[series("Server A",[42,43,44,46,47,48,50,51,54,90],C[0]),series("Server B",[51,52,54,56,57,59,60,62,68,72],C[1]),series("Server C",[31,34,36,38,41,42,43,45,49,50],C[3])]
   });
-  window.MayaVizExamples=Object.freeze({graph,scene:cube,vector,timeline,infrastructure:infra,inference,presentation,bar,line:lineChart,scatter,histogram,heatmap,pie,donut,box});
+  window.MayaVizExamples=Object.freeze({graph,scene:cube,vector,qdrant,timeline,infrastructure:infra,inference,presentation,bar,line:lineChart,scatter,histogram,heatmap,pie,donut,box});
 })();
